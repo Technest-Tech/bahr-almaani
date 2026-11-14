@@ -10,6 +10,7 @@ import {
   FileSearch,
   FileText,
   Globe,
+  IdCard,
   Inbox,
   Paperclip,
   Search,
@@ -27,11 +28,11 @@ import {
   PRIORITY_TONES,
   STATUS_TONES,
   type Assignment,
+  type DocumentRequest,
   type Language,
   type Paginated,
   type Project,
   type ProjectFile,
-  type StampPositions,
 } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -47,9 +48,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/page-header";
 import { ToneBadge } from "@/components/tone-badge";
 import { useConfirm } from "@/components/confirm";
-import { DraftPreviewDialog } from "@/components/portal/draft-preview-dialog";
-import { DeliverDialog } from "@/components/portal/deliver-dialog";
+import {
+  DeliverDialog,
+  type DeliveryCertifications,
+  type DeliveryPlacements,
+} from "@/components/portal/deliver-dialog";
 import { AwaitingReview } from "@/components/portal/awaiting-review";
+import { DocumentRequestsList } from "@/components/portal/document-requests-list";
+import { DocumentRequestDialog } from "@/components/projects/document-request-dialog";
 import { tooLarge, tooLargeMessage } from "@/lib/uploads";
 
 const ALL = "all";
@@ -71,6 +77,8 @@ function formatBytes(bytes: number): string {
 interface CurrentResponse {
   data: Assignment | null;
   revision_note?: RevisionNote | null;
+  /** Asks for documents on this project — the translator's and the office's. */
+  document_requests?: DocumentRequest[];
 }
 
 export default function PortalPage() {
@@ -159,7 +167,11 @@ export default function PortalPage() {
         <CurrentAssignmentCard
           assignment={current.data}
           revisionNote={current.revision_note}
+          documentRequests={current.document_requests ?? []}
           onDelivered={invalidateAll}
+          onRequestsChanged={() =>
+            queryClient.invalidateQueries({ queryKey: ["portal-current"] })
+          }
         />
       ) : null}
 
@@ -365,28 +377,32 @@ function ElapsedTimer({ since }: { since: string }) {
 function CurrentAssignmentCard({
   assignment,
   revisionNote,
+  documentRequests,
   onDelivered,
+  onRequestsChanged,
 }: {
   assignment: Assignment;
   revisionNote?: RevisionNote | null;
+  documentRequests: DocumentRequest[];
   onDelivered: () => void;
+  onRequestsChanged: () => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const [previewOpen, setPreviewOpen] = useState(false);
+  const [askOpen, setAskOpen] = useState(false);
+  /** Remounts the ask dialog each time, so last ask's note never reappears. */
+  const [askRound, setAskRound] = useState(0);
   /** Files chosen but not yet handed over — the seal is positioned on these. */
   const [staged, setStaged] = useState<File[]>([]);
-  /** Seal positions arriving WITH the staging — from the draft preview's bridge. */
-  const [stagedPlacements, setStagedPlacements] = useState<Record<number, StampPositions>>({});
   /** Remounts the deliver dialog per staging, so stale placements never leak across. */
   const [deliverRound, setDeliverRound] = useState(0);
   const { confirm } = useConfirm();
   const { download, upload } = useFileTransfer();
   const [uploading, setUploading] = useState(false);
   const project = assignment.project!;
+  const sourceFiles = project.files?.filter((file) => file.category === "source") ?? [];
 
-  function stage(files: File[], placements: Record<number, StampPositions> = {}) {
+  function stage(files: File[]) {
     setStaged(files);
-    setStagedPlacements(placements);
     setDeliverRound((round) => round + 1);
   }
 
@@ -413,11 +429,10 @@ function CurrentAssignmentCard({
 
   function cancelDelivery() {
     setStaged([]);
-    setStagedPlacements({});
     if (inputRef.current) inputRef.current.value = "";
   }
 
-  async function submitDelivery(placements: Record<number, StampPositions>) {
+  async function submitDelivery(placements: DeliveryPlacements, certifications: DeliveryCertifications) {
     setUploading(true);
 
     // One delivery, however many documents — the merge letterheads each of them
@@ -426,6 +441,10 @@ function CurrentAssignmentCard({
     staged.forEach((file) => formData.append("files[]", file));
     Object.entries(placements).forEach(([index, placement]) =>
       formData.append(`stamp_placements[${index}]`, JSON.stringify(placement)),
+    );
+    // What each file carries — letterhead, its pages, seals (2026-11-14).
+    Object.entries(certifications).forEach(([index, certification]) =>
+      formData.append(`certification[${index}]`, JSON.stringify(certification)),
     );
 
     const label =
@@ -568,11 +587,29 @@ function CurrentAssignmentCard({
           </div>
         )}
 
+        <DocumentRequestsList requests={documentRequests} onChanged={onRequestsChanged} />
+
         <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
+          {/* Start-aligned on its own: it is not a step toward delivering, it is
+              what stops the translator guessing at a name. */}
+          <Button
+            size="lg"
+            variant="ghost"
+            className="me-auto"
+            onClick={() => {
+              setAskRound((round) => round + 1);
+              setAskOpen(true);
+            }}
+          >
+            <IdCard className="size-4" />
+            طلب مستند / هوية
+          </Button>
           <input ref={inputRef} type="file" hidden multiple onChange={handleDeliver} />
           {/* Before delivering, not after: the point is to fix the document while
-              it is still yours to fix. */}
-          <Button size="lg" variant="outline" onClick={() => setPreviewOpen(true)}>
+              it is still yours to fix. Since 2026-11-14 it opens the same window as
+              delivery — the PM's window — whose «معاينة» shows each file sealed;
+              cancelling there delivers nothing. */}
+          <Button size="lg" variant="outline" onClick={() => inputRef.current?.click()}>
             <FileSearch className="size-4" />
             معاينة بالترويسة والختم
           </Button>
@@ -582,22 +619,22 @@ function CurrentAssignmentCard({
           </Button>
         </div>
 
-        <DraftPreviewDialog
-          open={previewOpen}
-          onClose={() => setPreviewOpen(false)}
-          onDeliver={(file, placements) => {
-            setPreviewOpen(false);
-            // The previewed file becomes the delivery, seal positions included —
-            // no re-picking, no re-dragging, no way to loop back to the draft.
-            stage([file], Object.keys(placements).length > 0 ? { 0: placements } : {});
-          }}
+        <DocumentRequestDialog
+          key={`ask-${askRound}`}
+          asker="translator"
+          open={askOpen}
+          projectId={project.id}
+          sourceFiles={sourceFiles}
+          // One certificate is the common case: nothing to choose.
+          defaultFileId={sourceFiles.length === 1 ? sourceFiles[0].id : null}
+          onClose={() => setAskOpen(false)}
+          onRequested={onRequestsChanged}
         />
 
         <DeliverDialog
           key={deliverRound}
           open={staged.length > 0}
           files={staged}
-          initialPlacements={stagedPlacements}
           onCancel={cancelDelivery}
           onConfirm={submitDelivery}
           submitting={uploading}

@@ -23,6 +23,8 @@ return [
     'document_request_cancelled' => 'The document request was cancelled.',
     'document_supplied' => 'The document was uploaded and sent to the office.',
     'document_request_not_fulfilled' => 'A replacement can only be asked for once a document has arrived.',
+    'document_request_already_client' => 'This request is already addressed to the client.',
+    'document_request_no_client' => 'This project has no client to forward the request to.',
     'document_delete_settled' => 'Documents cannot be deleted once the project is closed.',
     'document_deleted' => 'The document was deleted; you can upload another.',
     // The client sending files without being asked (2026-09-13)
@@ -54,4 +56,8 @@ return [
     ],
 
     'revision_attachment' => 'attachment',
+
+    // Per-file certification (2026-11-14) — see App\Support\FileCertification.
+    'invalid_pages' => 'Invalid pages — use all, first, last, or page numbers such as 1-3, 5.',
+    'certification_incomplete' => 'Choose what every delivered file carries (letterhead, seal, or both) before approving.',
 ];

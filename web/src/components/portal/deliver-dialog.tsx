@@ -2,13 +2,12 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { FileText, Send } from "lucide-react";
-import { api, apiForm } from "@/lib/api";
+import { Send } from "lucide-react";
+import { api, apiForm, renderedPdfUrl } from "@/lib/api";
 import {
+  type FileCertificationData,
   type LetterheadTemplate,
-  type PlacementPages,
   type StampPosition,
-  type StampPositions,
 } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import {
@@ -19,36 +18,44 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
-  StampPlacementButton,
-  StampPlacementDialog,
-} from "@/components/letterheads/stamp-placement-dialog";
+  certificationPayload,
+  defaultCertification,
+  FileCertificationEditor,
+  placementsPayload,
+  problemOf,
+  type CertifiableFile,
+  type FileCertificationState,
+} from "@/components/letterheads/file-certification";
 import type { StampSurface } from "@/components/letterheads/stamp-positioner";
+import { canonicalPages, surfacePageFor } from "@/lib/placement";
 
 const portalAssetPath = (id: number) => `/portal/templates/${id}/asset`;
 
-/** `pages` → the page of the document worth showing; last is the API's default. */
-const pageFor = (pages: PlacementPages) => (pages === "last" ? null : 1);
+/** File index → stamp id → its pages, and its position when one was dragged. */
+export type DeliveryPlacements = Record<number, Record<number, Partial<StampPosition>>>;
+
+/** File index → what that file carries. */
+export type DeliveryCertifications = Record<number, FileCertificationData>;
 
 /**
  * The step between choosing files and handing them over.
  *
- * It exists so the translator can put the office seal where it actually fits. They are
- * the only person who has read the document and can see that the space below the last
- * line is taken by a signature block — which is why the position is set here rather
- * than once, globally, by an admin who never sees the file.
+ * Since 2026-11-14 it is where the translator says what **each file** carries. A round
+ * is a source and a target, and they are certified differently: «السورس بيتختم بس
+ * بالختم بدون ليترهيد», the target takes the letterhead and the seal, or the letterhead
+ * alone. So the translator picks a file, chooses letterhead / seal / both and the pages
+ * each goes on, places each seal where it fits — they are the only one who has read the
+ * document and can see where the blank space is — then moves to the next file.
  *
- * Positioning is optional, per file and per seal: skip it and each seal's template
- * position applies, exactly as before. Some documents carry more than one seal — the
- * office's and the sworn translator's — so every active seal has its own button, and
- * the ones already placed show faintly while the next is dragged. Whatever is set here
- * arrives with the delivery, and the PM sees it pre-filled at approval, decides which
- * seals the file actually carries, and can still move them.
+ * Each file opens on a sensible choice (a file named like a source gets its seal
+ * alone), so a translator who changes nothing still delivers. Whatever is chosen here
+ * reaches the PM pre-filled at approval, where it can still be changed.
  */
 export function DeliverDialog({
   open,
   files,
-  initialPlacements,
   onCancel,
   onConfirm,
   submitting,
@@ -58,30 +65,18 @@ export function DeliverDialog({
 }: {
   open: boolean;
   files: File[];
-  /**
-   * Seal positions already decided — the draft preview hands its file over with
-   * the position the translator dragged there, so it never has to be re-dragged.
-   * Read once on mount: the parent remounts this dialog per staging (via key).
-   */
-  initialPlacements?: Record<number, StampPositions>;
   onCancel: () => void;
-  /** File index → stamp id → position. */
-  onConfirm: (placements: Record<number, StampPositions>) => void;
+  onConfirm: (placements: DeliveryPlacements, certifications: DeliveryCertifications) => void;
   submitting: boolean;
   /** Reused to correct a delivery awaiting review, where "deliver" is the wrong word. */
   title?: string;
   description?: string;
   confirmLabel?: string;
 }) {
-  const [placements, setPlacements] = useState<Record<number, StampPositions>>(
-    initialPlacements ?? {},
-  );
-  const [positioning, setPositioning] = useState<{
-    index: number;
-    stamp: LetterheadTemplate;
-  } | null>(null);
+  const [states, setStates] = useState<Record<string, FileCertificationState>>({});
+  const [seeded, setSeeded] = useState(false);
 
-  const { data } = useQuery({
+  const { data, isLoading } = useQuery({
     queryKey: ["portal-templates"],
     queryFn: () => api<{ data: LetterheadTemplate[] }>("/portal/templates").then((r) => r.data),
     enabled: open,
@@ -90,32 +85,33 @@ export function DeliverDialog({
   const letterheads = useMemo(() => data?.filter((t) => t.kind === "letterhead") ?? [], [data]);
   const stamps = useMemo(() => data?.filter((t) => t.kind === "stamp") ?? [], [data]);
 
-  // The office runs one letterhead, so the page the seals are dragged onto needs no
-  // choosing. Seals are another matter: each active one can be placed.
-  const letterhead = letterheads[0] ?? null;
+  const certifiable: CertifiableFile[] = files.map((file, index) => ({
+    key: String(index),
+    name: file.name,
+  }));
 
-  const positionOf = (index: number, stampId: number) => placements[index]?.[stampId] ?? null;
-
-  function savePosition(index: number, stampId: number, next: StampPosition | null) {
-    setPlacements((current) => {
-      const file = { ...current[index] };
-      if (next === null) delete file[stampId];
-      else file[stampId] = next;
-
-      const rest = { ...current };
-      if (Object.keys(file).length === 0) delete rest[index];
-      else rest[index] = file;
-
-      return rest;
-    });
+  // Seeded once the templates are in, during render — the parent remounts per staging.
+  if (!seeded && data) {
+    setSeeded(true);
+    setStates(
+      Object.fromEntries(
+        files.map((file, index) => [
+          String(index),
+          defaultCertification(file.name, letterheads, stamps),
+        ]),
+      ),
+    );
   }
 
-  function loadSurface(index: number) {
-    return async (pages: PlacementPages): Promise<StampSurface> => {
+  function loadSurface(file: CertifiableFile, state: FileCertificationState) {
+    return async (pages: string): Promise<StampSurface> => {
       const form = new FormData();
-      form.append("file", files[index]);
-      if (letterhead) form.append("letterhead_id", String(letterhead.id));
-      const page = pageFor(pages);
+      form.append("file", files[Number(file.key)]);
+      if (state.withLetterhead && state.letterheadId !== null) {
+        form.append("letterhead_id", String(state.letterheadId));
+        form.append("letterhead_pages", canonicalPages(state.letterheadPages) ?? "all");
+      }
+      const page = surfacePageFor(pages);
       if (page !== null) form.append("page", String(page));
 
       const response = await apiForm<{ data: StampSurface }>("/portal/stamp-surface", form);
@@ -124,108 +120,115 @@ export function DeliverDialog({
     };
   }
 
-  function reset() {
-    setPlacements({});
-    setPositioning(null);
+  /**
+   * The upload rendered with this file's letterhead and seals, where the translator
+   * placed them. Watermarked «مسودة» (PortalController::previewMerge): the certified
+   * file only exists once the PM approves.
+   */
+  function renderPreview(file: CertifiableFile, state: FileCertificationState): Promise<string> {
+    const form = new FormData();
+    form.append("file", files[Number(file.key)]);
+    const certification = certificationPayload(state);
+    if (certification.letterhead_id !== null) {
+      form.append("letterhead_id", String(certification.letterhead_id));
+      form.append("letterhead_pages", String(certification.letterhead_pages));
+    }
+    certification.stamp_ids.forEach((id) => form.append("stamp_ids[]", String(id)));
+    const positions = placementsPayload(state);
+    if (Object.keys(positions).length > 0) {
+      form.append("stamp_placements[0]", JSON.stringify(positions));
+    }
+
+    return renderedPdfUrl("/portal/preview", form);
+  }
+
+  const firstProblem = certifiable
+    .map((file) => ({ file, problem: states[file.key] ? problemOf(states[file.key]) : null }))
+    .find((entry) => entry.problem !== null);
+
+  function confirm() {
+    const placements: DeliveryPlacements = {};
+    const certifications: DeliveryCertifications = {};
+
+    certifiable.forEach((file, index) => {
+      const state = states[file.key];
+      if (!state) return;
+      certifications[index] = certificationPayload(state);
+      const positions = placementsPayload(state);
+      if (Object.keys(positions).length > 0) placements[index] = positions;
+    });
+
+    onConfirm(placements, certifications);
   }
 
   return (
-    <>
-      <Dialog
-        open={open}
-        onOpenChange={(isOpen) => {
-          if (!isOpen && !submitting) {
-            reset();
-            onCancel();
-          }
-        }}
-      >
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>{title}</DialogTitle>
-            <DialogDescription>
-              {description ??
-                (files.length === 1
-                  ? "سيتم تسليم الملف لمدير المشروع وإيقاف عداد الوقت."
-                  : `سيتم تسليم ${files.length.toLocaleString("ar-EG")} ملفات لمدير المشروع وإيقاف عداد الوقت.`)}
-            </DialogDescription>
-          </DialogHeader>
+    <Dialog
+      open={open}
+      onOpenChange={(isOpen) => {
+        if (!isOpen && !submitting) onCancel();
+      }}
+    >
+      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-4xl">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>
+            {description ??
+              (files.length === 1
+                ? "سيتم تسليم الملف لمدير المشروع وإيقاف عداد الوقت."
+                : `سيتم تسليم ${files.length.toLocaleString("ar-EG")} ملفات لمدير المشروع وإيقاف عداد الوقت.`)}{" "}
+            حدد لكل ملف ما يحمله: ترويسة وختم، أو ختم فقط (للسورس)، أو ترويسة فقط — والصفحات.
+          </DialogDescription>
+        </DialogHeader>
 
-          <section className="space-y-2">
-            <div className="flex items-baseline gap-2">
-              <h3 className="text-sm font-semibold">الملفات</h3>
-              <span className="text-xs text-muted-foreground">ضبط موضع الختم اختياري</span>
-            </div>
+        {!seeded ? (
+          <Skeleton className="h-64 rounded-lg" />
+        ) : (
+          <FileCertificationEditor
+            files={certifiable}
+            value={states}
+            onChange={(key, next) => setStates((current) => ({ ...current, [key]: next }))}
+            letterheads={letterheads}
+            stamps={stamps}
+            loading={isLoading}
+            disabled={submitting}
+            assetPath={portalAssetPath}
+            emptyHint={false}
+            loadSurface={loadSurface}
+            renderPreview={renderPreview}
+            previewNote="هذا شكل الملف بالترويسة والأختام كما اخترتها. عليه علامة «مسودة» لأن الملف المعتمد يصدر بعد اعتماد مدير المشروع."
+            surfaceKey={(file, state) =>
+              [
+                "upload",
+                file.key,
+                files[Number(file.key)]?.name ?? "",
+                files[Number(file.key)]?.size ?? 0,
+                state.withLetterhead ? state.letterheadId : "none",
+                state.withLetterhead ? canonicalPages(state.letterheadPages) : "",
+              ].join("-")
+            }
+          />
+        )}
 
-            <ul className="divide-y rounded-lg border">
-              {files.map((file, index) => (
-                <li
-                  key={`${file.name}-${index}`}
-                  className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5"
-                >
-                  <FileText className="size-4 shrink-0 text-muted-foreground" />
-                  <span className="min-w-0 flex-1 truncate text-[13px]">{file.name}</span>
-                  <div className="flex max-w-full flex-wrap gap-2">
-                    {stamps.map((stamp) => (
-                      <StampPlacementButton
-                        key={stamp.id}
-                        value={positionOf(index, stamp.id)}
-                        label={stamps.length > 1 ? stamp.name : undefined}
-                        onClick={() => setPositioning({ index, stamp })}
-                        disabled={submitting}
-                      />
-                    ))}
-                  </div>
-                </li>
-              ))}
-            </ul>
+        <p className="text-[12px] text-muted-foreground">
+          الترويسة والختم يُطبعان على الملف النهائي عند اعتماد مدير المشروع — اضغط «معاينة» لترى
+          شكله الآن. يصل اختيارك لمدير المشروع كما تركته.
+        </p>
 
-            <p className="text-[12px] text-muted-foreground">
-              {stamps.length > 1
-                ? "اضبط موضع كل ختم يحمله الملف؛ الختم الذي لا تضبطه يوضع في موضع قالبه. مدير المشروع يختار الترويسة والأختام النهائية عند الاعتماد، ويصله ما ضبطته كما تركته."
-                : "الترويسة والختم النهائيان يختارهما مدير المشروع عند الاعتماد؛ ما تضبطه هنا هو موضع الختم على الصفحة، ويصله كما تركته."}
+        <DialogFooter className="items-center gap-2">
+          {firstProblem && (
+            <p className="me-auto text-[12px] text-amber-700 dark:text-amber-400">
+              {firstProblem.file.name}: {firstProblem.problem}
             </p>
-          </section>
-
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onCancel} disabled={submitting}>
-              إلغاء
-            </Button>
-            <Button onClick={() => onConfirm(placements)} loading={submitting}>
-              <Send className="size-4" />
-              {confirmLabel}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {positioning !== null && (
-        <StampPlacementDialog
-          open
-          onClose={() => setPositioning(null)}
-          stamp={positioning.stamp}
-          stampAssetPath={portalAssetPath}
-          loadSurface={loadSurface(positioning.index)}
-          surfaceKey={[
-            "upload",
-            positioning.index,
-            files[positioning.index]?.name ?? "",
-            files[positioning.index]?.size ?? 0,
-          ].join("-")}
-          value={positionOf(positioning.index, positioning.stamp.id)}
-          onSave={(next) => savePosition(positioning.index, positioning.stamp.id, next)}
-          // Only the seals already placed: an unplaced one may not go on this file at all.
-          others={stamps
-            .filter((stamp) => stamp.id !== positioning.stamp.id)
-            .map((stamp) => ({ stamp, position: positionOf(positioning.index, stamp.id) }))
-            .filter((other) => other.position !== null)}
-          title={
-            stamps.length > 1
-              ? `موضع ${positioning.stamp.name} — ${files[positioning.index]?.name ?? ""}`
-              : `موضع الختم — ${files[positioning.index]?.name ?? ""}`
-          }
-        />
-      )}
-    </>
+          )}
+          <Button type="button" variant="outline" onClick={onCancel} disabled={submitting}>
+            إلغاء
+          </Button>
+          <Button onClick={confirm} loading={submitting} disabled={!seeded || !!firstProblem}>
+            <Send className="size-4" />
+            {confirmLabel}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -6,10 +6,12 @@ use App\Events\ProjectClaimed;
 use App\Events\ProjectDelivered;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\AssignmentResource;
+use App\Http\Resources\DocumentRequestResource;
 use App\Http\Resources\PortalProjectResource;
 use App\Http\Resources\PortalTemplateResource;
 use App\Http\Resources\ProjectFileResource;
 use App\Models\Assignment;
+use App\Models\DocumentRequest;
 use App\Models\LetterheadTemplate;
 use App\Support\Uploads;
 use App\Models\Project;
@@ -17,6 +19,7 @@ use App\Models\ProjectFile;
 use App\Notifications\ProjectDeliveredNotification;
 use App\Services\DocumentMergeService;
 use App\Services\PortalService;
+use App\Support\FileCertification;
 use App\Support\PlacementConfig;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -89,6 +92,19 @@ class PortalController extends Controller
                 // last round's screenshots would be actively misleading here.
                 'attachments' => ProjectFileResource::collection($revision->attachments)->resolve($request),
             ] : null,
+            // What has been asked for on this project — by the office or by the
+            // translator — so a second ask for the same ID is not the first they
+            // hear of the first. Only what still answers: a rejected scan never
+            // reaches the translator.
+            'document_requests' => DocumentRequestResource::collection(
+                $assignment->project->documentRequests()
+                    ->where('status', '!=', DocumentRequest::STATUS_CANCELLED)
+                    ->with([
+                        'file:id,original_name',
+                        'attachments' => fn ($query) => $query->current(),
+                    ])
+                    ->get(),
+            )->resolve($request),
         ]);
     }
 
@@ -114,10 +130,14 @@ class PortalController extends Controller
         ])->validate();
 
         $placements = $this->stampPlacements($request, count($validated['files']), LetterheadTemplate::defaultStampId());
-        $assignment = $this->portal->deliver($request->user(), $validated['files'], $placements);
+        $certifications = $this->certifications($request, count($validated['files']));
+        $assignment = $this->portal->deliver($request->user(), $validated['files'], $placements, $certifications);
+
+        $sealed = $placements !== []
+            || collect($certifications)->contains(fn (array $c): bool => $c['stamp_ids'] !== []);
 
         $assignment->project->creator->notify(
-            new ProjectDeliveredNotification($assignment->project, $request->user(), sealed: $placements !== []),
+            new ProjectDeliveredNotification($assignment->project, $request->user(), sealed: $sealed),
         );
         $this->broadcastLive(new ProjectDelivered($assignment->project, $request->user()));
 
@@ -160,6 +180,7 @@ class PortalController extends Controller
             $validated['files'],
             $this->stampPlacements($request, count($validated['files']), LetterheadTemplate::defaultStampId()),
             isset($validated['replaces']) ? (int) $validated['replaces'] : null,
+            $this->certifications($request, count($validated['files'])),
         );
 
         $this->announceAmendment($assignment, $request);
@@ -257,6 +278,7 @@ class PortalController extends Controller
             'stamp_ids.*' => ['integer', 'distinct', 'exists:letterhead_templates,id'],
             // One seal, as a preview screen loaded before several were possible sends it.
             'stamp_id' => ['nullable', 'integer', 'exists:letterhead_templates,id'],
+            'letterhead_pages' => ['sometimes', 'nullable', PlacementConfig::pagesRule()],
         ]);
 
         $stamps = collect($validated['stamp_ids'] ?? array_filter([$validated['stamp_id'] ?? null]))
@@ -289,6 +311,7 @@ class PortalController extends Controller
                 $stamps,
                 __('portal.draft_watermark'),
                 $placements,
+                $validated['letterhead_pages'] ?? null,
             );
         } finally {
             Storage::disk('local')->delete($path);
@@ -324,7 +347,9 @@ class PortalController extends Controller
         $validated = $request->validate([
             'file' => ['required', ...Uploads::rules()],
             'letterhead_id' => ['nullable', 'integer', 'exists:letterhead_templates,id'],
-            'page' => ['nullable', 'integer', 'min:1', 'max:500'],
+            // The pages this file's letterhead is on — they change the page's geometry.
+            'letterhead_pages' => ['sometimes', 'nullable', PlacementConfig::pagesRule()],
+            'page' => ['nullable', 'integer', 'min:1', 'max:'.PlacementConfig::MAX_PAGE],
         ]);
 
         $letterhead = $this->activeTemplate($validated['letterhead_id'] ?? null, LetterheadTemplate::KIND_LETTERHEAD);
@@ -339,6 +364,7 @@ class PortalController extends Controller
                 $request->file('file')->getClientOriginalName(),
                 $letterhead,
                 $validated['page'] ?? null,
+                $validated['letterhead_pages'] ?? null,
             );
         } finally {
             Storage::disk('local')->delete($path);
@@ -403,6 +429,45 @@ class PortalController extends Controller
         }
 
         return $placements;
+    }
+
+    /**
+     * What each upload carries — letterhead, its pages, seals: file index →
+     * App\Support\FileCertification, JSON-encoded per file like the positions.
+     *
+     * Dropped rather than rejected when malformed, and any template that is not active
+     * is left out: it is the translator's proposal, and the PM confirms or changes it
+     * at approval. A delivery must never fail over it.
+     *
+     * @return array<int, array{letterhead_id: int|null, letterhead_pages: string, stamp_ids: list<int>}>
+     */
+    private function certifications(Request $request, int $fileCount): array
+    {
+        $raw = $request->input('certification');
+
+        if (is_string($raw)) {
+            $raw = json_decode($raw, true);
+        }
+
+        if (! is_array($raw)) {
+            return [];
+        }
+
+        $certifications = [];
+
+        foreach ($raw as $index => $entry) {
+            if (! is_numeric($index) || $index < 0 || $index >= $fileCount) {
+                continue;
+            }
+
+            $clean = FileCertification::sanitize($entry);
+
+            if ($clean !== null) {
+                $certifications[(int) $index] = FileCertification::onlyActive($clean);
+            }
+        }
+
+        return $certifications;
     }
 
     /**

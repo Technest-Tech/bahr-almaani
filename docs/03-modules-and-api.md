@@ -118,7 +118,9 @@ GET    /portal/queue                 (available projects for my language pairs,
                                       ordered: priority DESC, deadline ASC — server-enforced)
 POST   /portal/claim/{projectId}     (atomic; 409 on race/active-file conflict)
 GET    /portal/current               (my active assignment + files + instructions)
-POST   /portal/deliver               (attach deliverable file, claimed → delivered)
+POST   /portal/deliver               (attach deliverable file, claimed → delivered. Optional
+                                      certification[i] / stamp_placements[i], JSON per
+                                      file — the translator's per-file choice, see M9)
 GET    /portal/deliveries            (my deliveries still `delivered` — not yet opened
                                       by the PM — with the newest round's files)
 POST   /portal/deliveries/{projectId}/files          (add files[] to that round, or
@@ -144,10 +146,19 @@ private-App.Models.User.{id}             owner only
 ```
 POST   /projects/{id}/review/open        (delivered → in_review)
 POST   /projects/{id}/review/request-revision   (note required)
-POST   /projects/{id}/review/approve     (letterhead_id and stamp_ids[] both optional;
-                                          stamp_ids is drawn in order; stamp_placements:
-                                          {file_id: {stamp_id: position|null} | null};
-                                          a single stamp_id is still accepted)
+POST   /projects/{id}/review/approve     (certification: {file_id: {letterhead_id|null,
+                                          letterhead_pages, stamp_ids[]}} — per file, must
+                                          cover every file of the round (422 otherwise);
+                                          stamp_placements: {file_id: {stamp_id:
+                                          position|null} | null}. Older dialogs send
+                                          letterhead_id + stamp_ids[] for the whole
+                                          project instead — still accepted, and it clears
+                                          any per-file choice. A single stamp_id too)
+GET    /projects/{id}/files/{fileId}/stamp-surface   (letterhead_id | without_letterhead,
+                                          letterhead_pages, page)
+POST   /projects/{id}/files/{fileId}/preview         (multipart: certification, stamp_placements
+                                          as JSON → that file rendered as approval would
+                                          certify it, no watermark; nothing is saved)
 POST   /projects/{id}/merge/retry        (after merge failure)
 GET    /projects/{id}/final-file         (signed download URL)
 ```
@@ -238,6 +249,33 @@ is being dragged, the document's others show faintly where they will land
 — **change both together**). A screen loaded before this change sends a single
 `stamp_id` and a flat position; both are still accepted and keyed to that seal
 (`PlacementConfig::sanitizeStampMap()`).
+
+**Per-file certification (2026-11-14).** A round is a source and a target, and the
+office certifies them differently — the source with its seal alone, no letterhead; the
+target with letterhead + seal, or the letterhead alone — each on its own pages. So the
+choice is made per file, in one window both roles use
+(`web/src/components/letterheads/file-certification.tsx`): pick a file, choose
+letterhead / seal / both / none and the pages, place each seal, move to the next file.
+The translator's choice is stored at delivery and the PM's dialog opens on it.
+
+- `project_files.certification` = `{letterhead_id, letterhead_pages, stamp_ids}`
+  (`App\Support\FileCertification`). Each seal's pages stay in `stamp_placements`.
+  Null = the project's letterhead and seals — every file delivered before this.
+- **Pages** are a preset (`all|first|last`) or a page list — `"1-3,5"`, stored in that
+  one spelling; Arabic-Indic digits and the Arabic comma are accepted
+  (`PlacementConfig::pages()`, mirrored by `pageList()`/`canonicalPages()` in
+  `web/src/lib/placement.ts` — **change both together**). The list is in the final
+  PDF's page numbers.
+- At approval the project's `letterhead_id` / `project_stamps` are derived from the
+  files (first letterhead used, every seal used) — the project page reads them and
+  they stop a template in use from being deleted.
+- Each file still becomes its own final; source and target are not combined into one
+  PDF.
+- **«معاينة»** in the same window renders the chosen file: the PM's through
+  `POST /projects/{id}/files/{fileId}/preview` (clean), the translator's through
+  `/portal/preview` (watermarked «مسودة — غير معتمدة» — the certified file only exists
+  after approval). The portal's «معاينة بالترويسة والختم» opens this same window; the
+  separate draft-preview dialog is gone.
 
 ### M10 — Notifications
 ```
@@ -415,7 +453,28 @@ POST   /client/projects/{id}/files                  (files[]; document_request_i
                                                      once the project is settled)
 DELETE /client/projects/{id}/files/{fileId}         (withdraw their own upload, asked for
                                                      or not)
+
+                                          -- portal.access (2026-10-11) --
+POST   /portal/document-requests                    (project_file_id?, kind, note REQUIRED;
+                                                     only on the project they hold)
+DELETE /portal/document-requests/{rid}              (withdraw their own open ask)
+
+                                          -- projects.manage --
+POST   /projects/{id}/document-requests/{rid}/forward (note? — pass a translator's ask
+                                                     addressed to the office on to the client)
 ```
+
+**The translator asks too (2026-10-11).** From the current-file card in the portal
+(«طلب مستند / هوية»). The ask goes to whoever uploaded the file it is about: a file the
+client sent from their area → the client (mail + their upload box), with the owning PM
+told in-app; a file staff uploaded → that person's bell (or the owning PM if they are
+no longer active); no file → the owning PM. One ask per file+kind across everyone, so
+an ask the office already made is refused — the portal lists every non-cancelled ask
+on the project (addressee shown as client/office, never a name). An ask addressed to
+the office never appears in the client's area and cannot be answered from it. Whoever
+answers, through either upload path, the translator is notified
+(`requested_document_arrived`) while they still hold the project; the notice names
+neither the client nor the staff member. Notification family: `document_requested`.
 
 - **A request names a file, not a project.** A visa batch is four certificates for
   four people, and "we need the ID" is unanswerable unless the ask says whose.

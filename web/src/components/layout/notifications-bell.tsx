@@ -20,7 +20,14 @@ interface NotificationsResponse {
   unread_count: number;
 }
 
-const PORTAL_TYPES = new Set(["project_available", "revision_requested", "project_withdrawn"]);
+const PORTAL_TYPES = new Set([
+  "project_available",
+  "revision_requested",
+  "project_withdrawn",
+  // The document a translator asked for arrived — on their portal, not a project
+  // page they cannot open.
+  "requested_document_arrived",
+]);
 
 export function NotificationsBell() {
   const router = useRouter();

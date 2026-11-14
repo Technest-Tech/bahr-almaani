@@ -192,6 +192,25 @@ export type TemplateKind = "letterhead" | "stamp";
 
 export type PlacementPages = "all" | "first" | "last";
 
+/**
+ * Which pages a seal or letterhead goes on for ONE document: a preset, or a page list
+ * such as "1-3,5" (2026-11-14) — the target pages of a file that also carries its
+ * source. Same rule as `App\Support\PlacementConfig::pages()`.
+ */
+export type PageSpec = PlacementPages | (string & {});
+
+/**
+ * What one delivered document carries — `App\Support\FileCertification`. A source
+ * carries the seal alone, its target the letterhead too. Null on a file = the
+ * project's own letterhead and seals.
+ */
+export interface FileCertificationData {
+  letterhead_id: number | null;
+  letterhead_pages: PageSpec;
+  /** In the order they are drawn; [] = no seal. */
+  stamp_ids: number[];
+}
+
 export type PlacementAnchor =
   | "top-left"
   | "top-center"
@@ -296,6 +315,8 @@ export interface ProjectFile {
   version: number;
   /** Deliverables only: where each seal sits on THIS document (a missing seal = its template's). */
   stamp_placements: StampPositions | null;
+  /** Deliverables only: the letterhead and seals THIS document carries; null = the project's. */
+  certification?: FileCertificationData | null;
   uploaded_by?: { id: number; name: string } | null;
   /** Set instead of `uploaded_by` when the client supplied the file themselves. */
   uploaded_by_client?: { id: number; name: string } | null;
@@ -320,6 +341,15 @@ export interface DocumentRequest {
   created_at: string;
   fulfilled_at: string | null;
   attachments?: ProjectFile[];
+  /** Staff only (the portal included): asked from the portal by the translator. */
+  raised_by_translator?: boolean;
+  /** Staff only: who has to answer — the client, or someone in the office. */
+  addressed_to?: "client" | "office";
+  /** Staff only: the viewer raised it — a translator may withdraw only their own. */
+  mine?: boolean;
+  /** Office only — never served to the translator or the client. */
+  requester_name?: string | null;
+  addressee_name?: string | null;
 }
 
 export const DOCUMENT_KIND_LABELS: Record<DocumentKind, string> = {
@@ -340,7 +370,7 @@ export interface StampPosition {
   offset_x_mm: number;
   offset_y_mm: number;
   /** Which pages carry the seal; omitted means the stamp template decides. */
-  pages?: PlacementPages;
+  pages?: PageSpec;
 }
 
 /**

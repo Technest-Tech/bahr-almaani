@@ -40,6 +40,11 @@ class ProjectFileResource extends JsonResource
             // one-item list. Every translator's position was invisible to the PM from
             // the multi-seal change (2026-09-19) until 2026-10-29.
             'stamp_placements' => $this->stamp_placements ? (object) $this->stamp_placements : null,
+            // Deliverables only: what THIS document carries — {letterhead_id,
+            // letterhead_pages, stamp_ids} (App\Support\FileCertification). Null means
+            // the project's letterhead and seals. String keys and a list inside, so it
+            // survives JsonResource's re-indexing untouched.
+            'certification' => $this->certification,
             'uploaded_by' => $this->whenLoaded('uploader', fn () => $this->uploader ? [
                 'id' => $this->uploader->id,
                 'name' => $this->uploader->name,

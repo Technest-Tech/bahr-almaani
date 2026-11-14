@@ -57,6 +57,7 @@ class ProjectFile extends Model
         'count_source',
         'version',
         'stamp_placements',
+        'certification',
     ];
 
     protected function casts(): array
@@ -66,6 +67,9 @@ class ProjectFile extends Model
             // template id (App\Support\PlacementConfig::sanitizeStampMap). A seal with
             // no entry, or a null column, sits at its template's own position.
             'stamp_placements' => 'array',
+            // Deliverables only: the letterhead, its pages and the seals THIS document
+            // carries (App\Support\FileCertification). Null = the project's own.
+            'certification' => 'array',
             'superseded_at' => 'datetime',
         ];
     }

@@ -26,6 +26,8 @@ const PORTAL_NOTIFICATION_TYPES = new Set([
   "project_available",
   "revision_requested",
   "project_withdrawn",
+  // The document the translator asked for is on their file now.
+  "requested_document_arrived",
 ]);
 
 /**
@@ -64,8 +66,12 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
           queryClient.invalidateQueries({ queryKey: ["report-exports"] });
         }
         // The client answered a document request — the file is on the project now
-        // and the "waiting on the client" badge has to come off both views.
-        if (notification.type === "document_supplied") {
+        // and the "waiting on the client" badge has to come off both views. A
+        // translator's ask puts a new row on the same card.
+        if (
+          notification.type === "document_supplied" ||
+          notification.type === "document_requested_by_translator"
+        ) {
           queryClient.invalidateQueries({ queryKey: ["project"] });
           queryClient.invalidateQueries({ queryKey: ["projects"] });
         }

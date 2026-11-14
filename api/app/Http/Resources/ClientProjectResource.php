@@ -50,7 +50,7 @@ class ClientProjectResource extends JsonResource
             'invoice_number' => $this->whenLoaded('invoice', fn () => $this->invoice?->number),
             // "You still owe us a document" — the one thing on the client's list
             // that is waiting on THEM rather than on us.
-            'awaiting_documents' => $this->awaitsDocuments(),
+            'awaiting_documents' => $this->awaitsDocuments(fromClientOnly: true),
             'has_final_file' => $this->whenLoaded(
                 'files',
                 fn (): bool => $this->files->contains('category', ProjectFile::CATEGORY_FINAL),

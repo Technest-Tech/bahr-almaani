@@ -108,7 +108,7 @@ class ProjectController extends Controller
             'files' => fn ($q) => $q->with(['uploader:id,name', 'clientUploader:id,name'])
                 ->orderBy('category')
                 ->orderByDesc('created_at'),
-            'documentRequests' => fn ($q) => $q->with('file:id,original_name'),
+            'documentRequests' => fn ($q) => $q->with(['file:id,original_name', 'requester:id,name', 'addressee:id,name']),
         ]));
     }
 

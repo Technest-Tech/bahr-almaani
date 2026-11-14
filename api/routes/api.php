@@ -15,6 +15,7 @@ use App\Http\Controllers\Api\V1\LetterheadController;
 use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\NotificationPreferenceController;
 use App\Http\Controllers\Api\V1\PortalController;
+use App\Http\Controllers\Api\V1\PortalDocumentRequestController;
 use App\Http\Controllers\Api\V1\ProjectController;
 use App\Http\Controllers\Api\V1\ProjectFileController;
 use App\Http\Controllers\Api\V1\PublicQuoteRequestController;
@@ -179,6 +180,11 @@ Route::prefix('v1')->group(function (): void {
                 '/projects/{project}/document-requests/{documentRequest}',
                 [DocumentRequestController::class, 'cancel'],
             );
+            // A translator's ask that reached the office, passed on to the client.
+            Route::post(
+                '/projects/{project}/document-requests/{documentRequest}/forward',
+                [DocumentRequestController::class, 'forward'],
+            );
         });
 
         // Quote requests from the public site (M13)
@@ -226,6 +232,9 @@ Route::prefix('v1')->group(function (): void {
             // conversion and a render, so it is throttled like the portal's.
             Route::get('/projects/{project}/files/{file}/stamp-surface', [ReviewController::class, 'stampSurface'])
                 ->middleware('throttle:portal-previews');
+            // That file rendered as approval would certify it — nothing is written.
+            Route::post('/projects/{project}/files/{file}/preview', [ReviewController::class, 'preview'])
+                ->middleware('throttle:portal-previews');
         });
 
         // Translator portal (M4)
@@ -242,6 +251,12 @@ Route::prefix('v1')->group(function (): void {
             Route::delete('/deliveries/{project}/files/{file}', [PortalController::class, 'removeDeliveredFile']);
             Route::get('/history', [PortalController::class, 'history']);
             Route::get('/files/{fileId}/download', [PortalController::class, 'downloadFile']);
+
+            // Asking for a document the file needs (the holder's ID): it goes to
+            // whoever uploaded the file — see PortalDocumentRequestController.
+            Route::post('/document-requests', [PortalDocumentRequestController::class, 'store'])
+                ->middleware('throttle:10,1');
+            Route::delete('/document-requests/{documentRequest}', [PortalDocumentRequestController::class, 'cancel']);
 
             // Draft preview with a letterhead/stamp — never a certified file (see
             // PortalController::previewMerge). Named limiter, never inline.

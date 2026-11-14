@@ -14,7 +14,9 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
 /**
- * Asking the client for a document a file cannot be translated without.
+ * Asking the client for a document a file cannot be translated without — and,
+ * since 2026-10-11, handling the asks translators raise from the portal
+ * (PortalDocumentRequestController), which may be addressed to the office.
  *
  * The office's half of the loop; the client's half is
  * ClientPortalController::uploadFile, and the PM can close a request from the
@@ -107,7 +109,8 @@ class DocumentRequestController extends Controller
 
         $documentRequest->reopen($validated['note']);
 
-        if ($project->client?->email) {
+        // An ask addressed to staff is answered by staff; the client never saw it.
+        if ($documentRequest->isForClient() && $project->client?->email) {
             $project->client->notify(new DocumentReplacementRequestedNotification(
                 $project,
                 $documentRequest->load('file:id,original_name'),
@@ -117,6 +120,40 @@ class DocumentRequestController extends Controller
         return DocumentRequestResource::make(
             $documentRequest->load(['file:id,original_name', 'attachments']),
         );
+    }
+
+    /**
+     * Pass a translator's ask on to the client.
+     *
+     * The translator asks whoever uploaded the file, and often that is the PM who
+     * typed in a certificate the client brought — the PM has no ID card either. One
+     * row throughout, so the answer still comes back to the translator who asked.
+     */
+    public function forward(Request $request, Project $project, DocumentRequest $documentRequest): DocumentRequestResource
+    {
+        abort_unless($documentRequest->project_id === $project->id, 404);
+        abort_unless($documentRequest->isPending(), 422, __('projects.document_request_closed'));
+        abort_if($documentRequest->isForClient(), 422, __('projects.document_request_already_client'));
+        abort_if($project->client_id === null, 422, __('projects.document_request_no_client'));
+
+        $validated = $request->validate([
+            // The translator wrote their note for the office; the PM may reword it
+            // for the client. Left out, it goes as written.
+            'note' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $documentRequest->forceFill([
+            'addressed_to_user_id' => null,
+            'note' => filled($validated['note'] ?? null) ? $validated['note'] : $documentRequest->note,
+        ])->save();
+
+        $documentRequest->load('file:id,original_name');
+
+        if ($project->client?->email) {
+            $project->client->notify(new DocumentRequestedNotification($project, $documentRequest));
+        }
+
+        return DocumentRequestResource::make($documentRequest->load('attachments'));
     }
 
     /** Withdraw an ask — the office found the document, or it was never needed. */

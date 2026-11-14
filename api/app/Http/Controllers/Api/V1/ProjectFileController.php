@@ -128,6 +128,8 @@ class ProjectFileController extends Controller
             }
         });
 
+        $documentRequest?->notifyRequestingTranslator();
+
         $this->nameProjectAfterFirstSource($project, $category, $files, $hadSources);
 
         return ProjectFileResource::collection($files)->response()->setStatusCode(201);

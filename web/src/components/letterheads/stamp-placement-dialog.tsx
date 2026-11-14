@@ -3,7 +3,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Check, RotateCcw, Stamp } from "lucide-react";
-import { PLACEMENT_PAGES_LABELS, type LetterheadTemplate, type PlacementPages, type StampPosition } from "@/lib/types";
+import {
+  PLACEMENT_PAGES_LABELS,
+  type LetterheadTemplate,
+  type PageSpec,
+  type PlacementPages,
+  type StampPosition,
+} from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -16,7 +22,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { useTemplateAsset } from "@/components/letterheads/template-asset";
 import { StampPositioner, type StampSurface } from "@/components/letterheads/stamp-positioner";
-import { sealOnPage, sealRectMm } from "@/lib/placement";
+import { pagesLabel, sealOnPage, sealRectMm } from "@/lib/placement";
 import { cn } from "@/lib/utils";
 
 const PAGE_CHOICES: PlacementPages[] = ["last", "first", "all"];
@@ -50,6 +56,7 @@ export function StampPlacementDialog({
   title = "موضع الختم",
   description,
   others = [],
+  fixedPages,
 }: {
   open: boolean;
   onClose: () => void;
@@ -57,7 +64,7 @@ export function StampPlacementDialog({
   stamp: LetterheadTemplate | null;
   stampAssetPath: (id: number) => string;
   /** Fetches the page image; `pages` decides which page of the document is shown. */
-  loadSurface: (pages: PlacementPages) => Promise<StampSurface>;
+  loadSurface: (pages: PageSpec) => Promise<StampSurface>;
   /** Identifies the document being placed, so two files never share a cached page. */
   surfaceKey: string;
   value: StampPosition | null;
@@ -66,12 +73,19 @@ export function StampPlacementDialog({
   description?: string;
   /** The document's other seals, shown faintly where they will land. */
   others?: OtherSeal[];
+  /**
+   * The pages were already chosen beside the seal (the per-file certification
+   * panel), so the dialog shows them instead of offering its own choice.
+   */
+  fixedPages?: PageSpec;
 }) {
   // Seeded once, because the dialog is mounted fresh each time it is opened — the
   // callers render it conditionally. Syncing these from props in an effect instead
   // would clobber a half-finished drag on every parent re-render.
   const [draft, setDraft] = useState<StampPosition | null>(value);
-  const [pages, setPages] = useState<PlacementPages>(value?.pages ?? stamp?.placement.pages ?? "last");
+  const [pages, setPages] = useState<PageSpec>(
+    fixedPages ?? value?.pages ?? stamp?.placement.pages ?? "last",
+  );
   const { src: stampSrc } = useTemplateAsset(open ? (stamp?.id ?? null) : null, stampAssetPath);
 
   // The seal's true width on paper. A full-bleed stamp (null width_mm) is not a thing
@@ -110,6 +124,11 @@ export function StampPlacementDialog({
           </DialogDescription>
         </DialogHeader>
 
+        {fixedPages !== undefined ? (
+          <p className="text-[13px]">
+            <span className="font-medium">الصفحات:</span> {pagesLabel(fixedPages)}
+          </p>
+        ) : (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[13px] font-medium">الصفحات:</span>
           {PAGE_CHOICES.map((choice) => (
@@ -128,6 +147,7 @@ export function StampPlacementDialog({
             </button>
           ))}
         </div>
+        )}
 
         {loading ? (
           <Skeleton className="mx-auto aspect-[210/297] w-full max-w-md rounded-md" />

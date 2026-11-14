@@ -10,6 +10,7 @@ use App\Notifications\ProjectCompletedNotification;
 use App\Services\DocumentCounter;
 use App\Services\DocumentMergeService;
 use App\Services\ProjectTransitionService;
+use App\Support\FileCertification;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Collection;
@@ -22,8 +23,10 @@ use Throwable;
 /**
  * approved → completed (system transition), via the M9b letterhead + seals merge.
  *
- * The PM's letterhead and seals are already on the project (ReviewController::approve),
- * so this job only has to render. On failure the project STAYS `approved` with the reason
+ * The PM's letterhead and seals are already on the record (ReviewController::approve),
+ * so this job only has to render. Since 2026-11-14 they are chosen per file — a source
+ * carries the seal alone, its target the letterhead too — and a file without its own
+ * choice takes the project's (see FileCertification). On failure the project STAYS `approved` with the reason
  * recorded — docs/02 edge case 3 — and the PM retries from the project page.
  */
 class MergeFinalFileJob implements ShouldQueue
@@ -64,22 +67,27 @@ class MergeFinalFileJob implements ShouldQueue
             // Merge everything before writing anything: if the third document fails,
             // the project must stay `approved` with no half-finished set of finals
             // sitting where the client can download them.
-            $merged = $deliverables->map(fn (ProjectFile $deliverable): array => [
-                'deliverable' => $deliverable,
-                'pdf' => $merger->mergeStoredFile(
-                    $deliverable->disk_path,
-                    $deliverable->original_name,
-                    $project->letterhead,
-                    $project->stamps->all(),
-                    null,
-                    // Where the translator put each seal on THIS document and the PM
-                    // confirmed at approval. Per file, because one delivery round can
-                    // be three separately certified documents with their blank space
-                    // in three different places. A seal with no entry keeps its
-                    // template's position.
-                    $deliverable->stamp_placements ?? [],
-                ),
-            ]);
+            $merged = $deliverables->map(function (ProjectFile $deliverable) use ($merger, $project): array {
+                $certification = FileCertification::resolve($deliverable, $project);
+
+                return [
+                    'deliverable' => $deliverable,
+                    'pdf' => $merger->mergeStoredFile(
+                        $deliverable->disk_path,
+                        $deliverable->original_name,
+                        $certification['letterhead'],
+                        $certification['stamps'],
+                        null,
+                        // Where the translator put each seal on THIS document, and on
+                        // which pages, as the PM confirmed at approval. Per file, because
+                        // one delivery round can be three separately certified documents
+                        // with their blank space in three different places. A seal with
+                        // no entry keeps its template's position.
+                        $deliverable->stamp_placements ?? [],
+                        $certification['letterhead_pages'],
+                    ),
+                ];
+            });
 
             // Re-merging after a retry must not accumulate final files.
             $this->discardPreviousFinals($project);

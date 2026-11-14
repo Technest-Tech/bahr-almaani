@@ -1,7 +1,17 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { CheckCircle2, Download, History, IdCard, RotateCcw, Trash2, Upload } from "lucide-react";
+import {
+  CheckCircle2,
+  Download,
+  Forward,
+  History,
+  IdCard,
+  Languages,
+  RotateCcw,
+  Trash2,
+  Upload,
+} from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
 import { formatBytes, officeFormat } from "@/lib/format";
@@ -74,7 +84,7 @@ export function DocumentRequestsCard({
       <CardHeader className="flex-row items-center justify-between border-b py-4!">
         <CardTitle className="flex items-center gap-2 text-sm">
           <IdCard className="size-4" />
-          مستندات مطلوبة من العميل
+          مستندات مطلوبة
           {open.length > 0 && (
             <ToneBadge tone="amber">{open.length.toLocaleString("ar-EG")} قيد الانتظار</ToneBadge>
           )}
@@ -129,6 +139,38 @@ function RequestRow({
   const { confirm, prompt } = useConfirm();
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  // A translator's ask addressed to the office — usually the PM who typed in a
+  // certificate the client brought, and who has no ID card either.
+  const forOffice = request.addressed_to === "office";
+
+  /** Pass a translator's ask on to the client; the answer still reaches the translator. */
+  async function forwardToClient() {
+    const note = await prompt({
+      title: "تحويل الطلب للعميل",
+      description:
+        "يظهر الطلب للعميل في حسابه على الموقع، ويصل المستند للمترجم حين يرفعه العميل.",
+      label: "ملاحظة للعميل — عدّلها أو أرسل ملاحظة المترجم كما هي",
+      defaultValue: request.note ?? "",
+      confirmLabel: "تحويل للعميل",
+    });
+
+    if (!note) return;
+
+    setBusy(true);
+    try {
+      await api(`/projects/${project.id}/document-requests/${request.id}/forward`, {
+        method: "POST",
+        json: { note },
+      });
+      toast.success("حُوّل الطلب للعميل");
+      onChanged();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "حدث خطأ");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   // Fulfilled requests keep their files on the row; the ones already on the
   // project's own list would otherwise say nothing about what they answered.
@@ -229,7 +271,17 @@ function RequestRow({
         <div className="min-w-0">
           <p className="flex items-center gap-2 text-sm font-medium">
             {request.kind_label}
-            {request.status === "pending" && <ToneBadge tone="amber">بانتظار العميل</ToneBadge>}
+            {request.status === "pending" && (
+              <ToneBadge tone="amber">
+                {forOffice ? `بانتظار ${request.addressee_name ?? "الإدارة"}` : "بانتظار العميل"}
+              </ToneBadge>
+            )}
+            {request.raised_by_translator && (
+              <ToneBadge tone="violet" title="طلبه المترجم من البورتال">
+                <Languages />
+                {request.requester_name ? `من المترجم ${request.requester_name}` : "من المترجم"}
+              </ToneBadge>
+            )}
             {request.status === "fulfilled" && (
               <ToneBadge tone="green">
                 <CheckCircle2 />
@@ -269,15 +321,21 @@ function RequestRow({
               accept=".pdf,.jpg,.jpeg,.png,.webp,image/*,application/pdf"
               onChange={uploadOnBehalf}
             />
+            {forOffice && project.client && (
+              <Button size="sm" variant="outline" loading={busy} onClick={forwardToClient}>
+                <Forward className="size-3.5" />
+                تحويل للعميل
+              </Button>
+            )}
             <Button
               size="sm"
               variant="outline"
               loading={uploading}
-              title="إن وصل المستند بالبريد أو واتساب"
+              title={forOffice ? "ارفع المستند ليصل للمترجم" : "إن وصل المستند بالبريد أو واتساب"}
               onClick={() => inputRef.current?.click()}
             >
               <Upload className="size-3.5" />
-              رفع نيابة عن العميل
+              {forOffice ? "رفع المستند" : "رفع نيابة عن العميل"}
             </Button>
             <Button
               variant="ghost"

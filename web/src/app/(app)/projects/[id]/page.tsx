@@ -60,6 +60,7 @@ import { DocumentRequestsCard } from "@/components/projects/document-requests-ca
 import { useConfirm } from "@/components/confirm";
 import { TemplateAsset } from "@/components/letterheads/template-asset";
 import { ApproveDialog } from "@/components/projects/approve-dialog";
+import { certificationLabel } from "@/components/letterheads/file-certification";
 import { RevisionRequestDialog } from "@/components/projects/revision-request-dialog";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
@@ -284,7 +285,7 @@ export default function ProjectDetailPage() {
             {project.awaiting_documents && (
               <ToneBadge tone="amber">
                 <IdCard />
-                بانتظار مستند من العميل
+                بانتظار مستند مطلوب
               </ToneBadge>
             )}
           </div>
@@ -952,15 +953,24 @@ function FilesCard({
                     </ToneBadge>
                   )}
                   {file.uploaded_by_client && <ToneBadge tone="blue">من العميل</ToneBadge>}
-                  {/* The translator placed seals on this file at delivery; approval
-                      opens on them (ApproveDialog). */}
-                  {category === "deliverable" &&
+                  {/* What this file carries — chosen per file since 2026-11-14 (the
+                      source its seal alone, the target the letterhead too). Before
+                      that, only whether the translator placed seals; approval opens
+                      on either (ApproveDialog). */}
+                  {category === "deliverable" && file.certification ? (
+                    <ToneBadge tone="violet">
+                      <Stamp />
+                      {certificationLabel(file.certification)}
+                    </ToneBadge>
+                  ) : (
+                    category === "deliverable" &&
                     Object.keys(file.stamp_placements ?? {}).length > 0 && (
                       <ToneBadge tone="violet">
                         <Stamp />
                         ختمه المترجم
                       </ToneBadge>
-                    )}
+                    )
+                  )}
                 </p>
                 <p className="text-xs text-muted-foreground">
                   {formatBytes(file.size_bytes)}

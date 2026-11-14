@@ -174,7 +174,7 @@ class DocumentMergeService
      *                                      its pages must be drawn at full size — see
      *                                      convert() and App\Support\DocxPageMargins
      * @param  list<LetterheadTemplate>  $stamps  the seals, drawn in this order, so a later
-     *                                          one sits over an earlier one; [] = unsealed
+     *                                            one sits over an earlier one; [] = unsealed
      * @param  array<int, array>  $stampPlacements  this document's own position for each
      *                                              seal, keyed by stamp template id. A seal
      *                                              without one keeps its template's, so a
@@ -183,6 +183,8 @@ class DocumentMergeService
      *                                              purpose: it is the office's fixed
      *                                              stationery, and a per-document one would
      *                                              be a different template.
+     * @param  string|null  $letterheadPages  this document's own pages for the letterhead
+     *                                        (a preset or "1-3,5"); null = the template's
      * @return string binary PDF
      */
     public function merge(
@@ -192,6 +194,7 @@ class DocumentMergeService
         ?string $watermark = null,
         bool $bandReservedInLayout = false,
         array $stampPlacements = [],
+        ?string $letterheadPages = null,
     ): string {
         $pdf = new Fpdi('P', 'mm');
         $pdf->setPrintHeader(false);
@@ -200,9 +203,7 @@ class DocumentMergeService
         $pdf->SetMargins(0, 0, 0);
         $pdf->setCreator('Bahr Al-Maaani');
 
-        $letterheadPlacement = $letterhead
-            ? PlacementConfig::normalize($letterhead->placement, $letterhead->kind)
-            : null;
+        $letterheadPlacement = $this->letterheadPlacement($letterhead, $letterheadPages);
         $seals = array_map(
             fn (LetterheadTemplate $stamp): array => [
                 'template' => $stamp,
@@ -333,10 +334,9 @@ class DocumentMergeService
         array $stamps = [],
         ?string $watermark = null,
         array $stampPlacements = [],
+        ?string $letterheadPages = null,
     ): string {
-        $placement = $letterhead
-            ? PlacementConfig::normalize($letterhead->placement, $letterhead->kind)
-            : null;
+        $placement = $this->letterheadPlacement($letterhead, $letterheadPages);
 
         // Widening the document's own margins moves every one of its pages, so it is
         // only the right trade when every page carries the artwork. A first/last-page
@@ -355,6 +355,7 @@ class DocumentMergeService
                 $watermark,
                 $converted['reserved'],
                 $stampPlacements,
+                $letterheadPages,
             );
         } finally {
             @unlink($converted['path']);
@@ -384,10 +385,9 @@ class DocumentMergeService
         string $originalName,
         ?LetterheadTemplate $letterhead,
         ?int $page = null,
+        ?string $letterheadPages = null,
     ): array {
-        $placement = $letterhead
-            ? PlacementConfig::normalize($letterhead->placement, $letterhead->kind)
-            : null;
+        $placement = $this->letterheadPlacement($letterhead, $letterheadPages);
 
         $band = $placement !== null && $placement['pages'] === 'all'
             ? PlacementConfig::band($placement)
@@ -397,7 +397,7 @@ class DocumentMergeService
 
         try {
             $merged = $this->writeTemp(
-                $this->merge($converted['path'], $letterhead, [], null, $converted['reserved']),
+                $this->merge($converted['path'], $letterhead, [], null, $converted['reserved'], [], $letterheadPages),
                 'pdf',
             );
         } finally {
@@ -565,13 +565,29 @@ class DocumentMergeService
         return $pdf->importPage(1);
     }
 
+    /** A preset or a page list ("1-3,5") — one rule for the letterhead and every seal. */
     private function appliesToPage(string $pages, int $page, int $pageCount): bool
     {
-        return match ($pages) {
-            'first' => $page === 1,
-            'last' => $page === $pageCount,
-            default => true,
-        };
+        return PlacementConfig::appliesToPage($pages, $page, $pageCount);
+    }
+
+    /**
+     * The letterhead's placement, with this document's own pages when it has them.
+     *
+     * The letterhead template says which pages it goes on (normally all of them); a
+     * document certified on its own (App\Support\FileCertification) may narrow that
+     * to some — the target pages of a file that also carries its source.
+     */
+    private function letterheadPlacement(?LetterheadTemplate $letterhead, ?string $pages): ?array
+    {
+        if ($letterhead === null) {
+            return null;
+        }
+
+        $placement = PlacementConfig::normalize($letterhead->placement, $letterhead->kind);
+        $pages = PlacementConfig::pages($pages);
+
+        return $pages === null ? $placement : ['pages' => $pages] + $placement;
     }
 
     /**

@@ -23,6 +23,8 @@ return [
     'document_request_cancelled' => 'تم إلغاء طلب المستند.',
     'document_supplied' => 'تم رفع المستند وإرساله إلى المكتب.',
     'document_request_not_fulfilled' => 'لا يمكن طلب نسخة جديدة إلا بعد وصول المستند.',
+    'document_request_already_client' => 'هذا الطلب موجّه للعميل بالفعل.',
+    'document_request_no_client' => 'لا يوجد عميل مرتبط بهذا المشروع لتحويل الطلب إليه.',
     'document_delete_settled' => 'لا يمكن حذف المستندات بعد إغلاق المشروع.',
     'document_deleted' => 'تم حذف المستند، ويمكنك رفع نسخة أخرى.',
     // The client sending files without being asked (2026-09-13)
@@ -54,4 +56,8 @@ return [
     ],
 
     'revision_attachment' => 'المرفق',
+
+    // Per-file certification (2026-11-14) — see App\Support\FileCertification.
+    'invalid_pages' => 'الصفحات غير صحيحة — اكتب «كل الصفحات» أو أرقاماً مثل 1-3، 5.',
+    'certification_incomplete' => 'حدد ما يحمله كل ملف من ملفات التسليم (ترويسة، ختم، أو كلاهما) قبل الاعتماد.',
 ];

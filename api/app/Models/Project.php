@@ -175,16 +175,21 @@ class Project extends Model
     }
 
     /**
-     * Is the office waiting on the client for a document?
+     * Is anyone waiting on a document — the client, or someone in the office?
      *
      * Answered from whatever the caller already has: the loaded relation on the
      * detail page, the `withExists` alias on the list. The query at the end only
      * runs for the single-project responses after a mutation, which load neither.
      */
-    public function awaitsDocuments(): bool
+    public function awaitsDocuments(bool $fromClientOnly = false): bool
     {
+        // The client's own view counts only what the client was asked for; a
+        // translator's ask addressed to the office is not theirs to answer.
         if ($this->relationLoaded('documentRequests')) {
-            return $this->documentRequests->contains('status', DocumentRequest::STATUS_PENDING);
+            return $this->documentRequests->contains(
+                fn (DocumentRequest $request): bool => $request->isPending()
+                    && (! $fromClientOnly || $request->isForClient()),
+            );
         }
 
         $attributes = $this->getAttributes();
@@ -193,7 +198,10 @@ class Project extends Model
             return (bool) $attributes['awaiting_documents'];
         }
 
-        return $this->documentRequests()->pending()->exists();
+        return $this->documentRequests()
+            ->pending()
+            ->when($fromClientOnly, fn ($query) => $query->forClient())
+            ->exists();
     }
 
     public function activeAssignment(): ?Assignment

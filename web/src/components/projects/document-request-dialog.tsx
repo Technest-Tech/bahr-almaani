@@ -4,7 +4,12 @@ import { useState } from "react";
 import { IdCard } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
-import { DOCUMENT_KIND_LABELS, type DocumentKind, type ProjectFile } from "@/lib/types";
+import {
+  DOCUMENT_KIND_LABELS,
+  type DocumentKind,
+  type DocumentRequest,
+  type ProjectFile,
+} from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -33,13 +38,20 @@ interface Props {
   defaultFileId?: number | null;
   onClose: () => void;
   onRequested: () => void;
+  /**
+   * Who is asking. The translator's ask goes to whoever uploaded the file — the
+   * server decides which — and needs a note, because the person receiving it never
+   * opened the file.
+   */
+  asker?: "office" | "translator";
 }
 
 /** The sentinel for "about the job as a whole" — Select cannot hold an empty value. */
 const WHOLE_PROJECT = "none";
 
 /**
- * Ask the client for a document the file cannot be translated without.
+ * Ask for a document the file cannot be translated without — the office asking the
+ * client, or the translator asking whoever uploaded the file.
  *
  * The file picker is the point of the form. A visa batch is four certificates for
  * four people, and "we need the ID" is unanswerable unless the ask says whose —
@@ -52,7 +64,9 @@ export function DocumentRequestDialog({
   defaultFileId,
   onClose,
   onRequested,
+  asker = "office",
 }: Props) {
+  const byTranslator = asker === "translator";
   const [kind, setKind] = useState<DocumentKind>("identity");
   // Seeded once per mount. The PM reaches this dialog from a particular file's
   // row, so the parent remounts it with a `key` rather than resetting state in an
@@ -75,15 +89,24 @@ export function DocumentRequestDialog({
     setError(null);
 
     try {
-      await api(`/projects/${projectId}/document-requests`, {
-        method: "POST",
-        json: {
-          project_file_id: fileId === WHOLE_PROJECT ? null : Number(fileId),
-          kind,
-          note: note.trim() || null,
+      const { data } = await api<{ data: DocumentRequest }>(
+        byTranslator ? "/portal/document-requests" : `/projects/${projectId}/document-requests`,
+        {
+          method: "POST",
+          json: {
+            project_file_id: fileId === WHOLE_PROJECT ? null : Number(fileId),
+            kind,
+            note: note.trim() || null,
+          },
         },
-      });
-      toast.success("أُرسل الطلب للعميل — سيظهر له في حسابه على الموقع");
+      );
+      toast.success(
+        !byTranslator
+          ? "أُرسل الطلب للعميل — سيظهر له في حسابه على الموقع"
+          : data.addressed_to === "client"
+            ? "أُرسل الطلب للعميل الذي رفع الملف — ستصلك رسالة حين يرفعه"
+            : "أُرسل الطلب لمن رفع الملف في الإدارة — ستصلك رسالة حين يصل",
+      );
       onRequested();
       close();
     } catch (err) {
@@ -98,9 +121,11 @@ export function DocumentRequestDialog({
     <Dialog open={open} onOpenChange={(isOpen) => !isOpen && close()}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>طلب مستند من العميل</DialogTitle>
+          <DialogTitle>{byTranslator ? "طلب مستند أو هوية" : "طلب مستند من العميل"}</DialogTitle>
           <DialogDescription>
-            يظهر الطلب للعميل في صفحة المشروع بحسابه، ويرفع المستند من هناك مباشرة.
+            {byTranslator
+              ? "يصل طلبك لمن رفع الملف — العميل أو الإدارة — ويظهر المستند في ملفات المشروع هنا فور وصوله."
+              : "يظهر الطلب للعميل في صفحة المشروع بحسابه، ويرفع المستند من هناك مباشرة."}
           </DialogDescription>
         </DialogHeader>
 
@@ -120,7 +145,11 @@ export function DocumentRequestDialog({
           <Field
             label="عن أي ملف؟"
             htmlFor="dr-file"
-            hint="اختر الملف المعني حتى يعرف العميل — والمترجم — هوية مَن المطلوبة."
+            hint={
+              byTranslator
+                ? "الطلب يذهب لمن رفع هذا الملف تحديداً."
+                : "اختر الملف المعني حتى يعرف العميل — والمترجم — هوية مَن المطلوبة."
+            }
           >
             <Select value={fileId} onValueChange={setFileId}>
               <SelectTrigger id="dr-file" className="w-full">
@@ -137,14 +166,23 @@ export function DocumentRequestDialog({
             </Select>
           </Field>
 
-          <Field label="ملاحظة للعميل (اختياري)" htmlFor="dr-note" error={error ?? undefined}>
+          <Field
+            label={byTranslator ? "ملاحظتك" : "ملاحظة للعميل (اختياري)"}
+            htmlFor="dr-note"
+            error={error ?? undefined}
+          >
             <Textarea
               id="dr-note"
               rows={3}
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="مثال: صورة واضحة من البطاقة بالوجهين لضبط تهجئة الاسم."
+              placeholder={
+                byTranslator
+                  ? "مثال: الاسم في الشهادة غير واضح — أحتاج صورة البطاقة لضبط التهجئة."
+                  : "مثال: صورة واضحة من البطاقة بالوجهين لضبط تهجئة الاسم."
+              }
               maxLength={1000}
+              required={byTranslator}
             />
           </Field>
 
@@ -152,7 +190,7 @@ export function DocumentRequestDialog({
             <Button type="button" variant="outline" onClick={close}>
               إلغاء
             </Button>
-            <Button type="submit" loading={submitting}>
+            <Button type="submit" loading={submitting} disabled={byTranslator && !note.trim()}>
               <IdCard className="size-4" />
               إرسال الطلب
             </Button>

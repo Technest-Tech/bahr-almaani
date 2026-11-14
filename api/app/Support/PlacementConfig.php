@@ -12,7 +12,8 @@ use App\Models\LetterheadTemplate;
  * page geometry in millimetres (FPDI/FPDF space), so anchors are left/right — not
  * RTL start/end — regardless of the document's language.
  *
- *  pages        which pages receive the asset: all | first | last
+ *  pages        which pages receive the asset: all | first | last, or a list of
+ *               pages such as "1-3,5" (2026-11-14 — see pages())
  *  anchor       {top|middle|bottom}-{left|center|right} corner the offsets grow from
  *  offset_x_mm  horizontal inset from the anchor (positive = towards the page centre)
  *  offset_y_mm  vertical inset from the anchor (positive = towards the page centre)
@@ -32,6 +33,9 @@ use App\Models\LetterheadTemplate;
 class PlacementConfig
 {
     public const PAGES = ['all', 'first', 'last'];
+
+    /** The highest page a page list may name — far beyond any real document. */
+    public const MAX_PAGE = 999;
 
     public const ANCHORS = [
         'top-left', 'top-center', 'top-right',
@@ -89,7 +93,7 @@ class PlacementConfig
     {
         $rules = [
             $key => ['sometimes', 'nullable', 'array'],
-            "{$key}.pages" => ['sometimes', 'in:'.implode(',', self::PAGES)],
+            "{$key}.pages" => ['sometimes', self::pagesRule()],
             "{$key}.anchor" => ['sometimes', 'in:'.implode(',', self::ANCHORS)],
             "{$key}.offset_x_mm" => ['sometimes', 'numeric', 'between:-500,500'],
             "{$key}.offset_y_mm" => ['sometimes', 'numeric', 'between:-500,500'],
@@ -134,7 +138,7 @@ class PlacementConfig
         $width = array_key_exists('width_mm', $input) ? $input['width_mm'] : $defaults['width_mm'];
 
         $normalized = [
-            'pages' => self::pick($input, 'pages', self::PAGES, $defaults['pages']),
+            'pages' => self::pages($input['pages'] ?? null) ?? $defaults['pages'],
             'anchor' => $anchor,
             'offset_x_mm' => round((float) ($input['offset_x_mm'] ?? $defaults['offset_x_mm']), 2),
             'offset_y_mm' => round((float) ($input['offset_y_mm'] ?? $defaults['offset_y_mm']), 2),
@@ -172,7 +176,11 @@ class PlacementConfig
         $input = $placement ?? [];
         $clean = [];
 
-        foreach (['pages' => self::PAGES, 'anchor' => self::ANCHORS, 'layer' => self::LAYERS] as $key => $allowed) {
+        if (isset($input['pages']) && ($pages = self::pages($input['pages'])) !== null) {
+            $clean['pages'] = $pages;
+        }
+
+        foreach (['anchor' => self::ANCHORS, 'layer' => self::LAYERS] as $key => $allowed) {
             if (isset($input[$key]) && is_string($input[$key]) && in_array($input[$key], $allowed, true)) {
                 $clean[$key] = $input[$key];
             }
@@ -253,6 +261,118 @@ class PlacementConfig
         }
 
         return $clean;
+    }
+
+    /**
+     * Which pages an asset goes on, in its one stored spelling — or null if `$value`
+     * names no pages at all.
+     *
+     * Either a preset (all | first | last) or a list of pages, asked for on
+     * 2026-11-14: a source and a target can be one document, the office stamps the
+     * target pages with one seal and the source pages with another, and a seal on
+     * "all" or "last" cannot say that. A list is written the way people type it —
+     * "1-3, 5" — and stored canonically ("1-3,5"): sorted, merged, no spaces.
+     * Arabic-Indic digits and the Arabic comma are accepted, because an Arabic
+     * keyboard types «١-٣، ٥».
+     */
+    public static function pages(mixed $value): ?string
+    {
+        if (! is_string($value) && ! is_int($value)) {
+            return null;
+        }
+
+        $value = trim((string) $value);
+
+        if (in_array($value, self::PAGES, true)) {
+            return $value;
+        }
+
+        $list = self::pageList($value);
+
+        return $list === null ? null : self::spell($list);
+    }
+
+    /** Whether `$spec` puts the asset on `$page` of a `$pageCount`-page document. */
+    public static function appliesToPage(string $spec, int $page, int $pageCount): bool
+    {
+        return match ($spec) {
+            'all' => true,
+            'first' => $page === 1,
+            'last' => $page === $pageCount,
+            default => in_array($page, self::pageList($spec) ?? [], true),
+        };
+    }
+
+    /** The validation rule for a `pages` value — a preset or a page list. */
+    public static function pagesRule(): \Closure
+    {
+        return function (string $attribute, mixed $value, \Closure $fail): void {
+            if (self::pages($value) === null) {
+                $fail(__('projects.invalid_pages'));
+            }
+        };
+    }
+
+    /**
+     * "1-3, 5" → [1, 2, 3, 5]; null when it is not a page list.
+     *
+     * @return list<int>|null
+     */
+    private static function pageList(string $value): ?array
+    {
+        $value = strtr($value, [
+            '٠' => '0', '١' => '1', '٢' => '2', '٣' => '3', '٤' => '4',
+            '٥' => '5', '٦' => '6', '٧' => '7', '٨' => '8', '٩' => '9',
+            '۰' => '0', '۱' => '1', '۲' => '2', '۳' => '3', '۴' => '4',
+            '۵' => '5', '۶' => '6', '۷' => '7', '۸' => '8', '۹' => '9',
+            '،' => ',', '–' => '-', '—' => '-',
+        ]);
+
+        if (! preg_match('/^\s*\d+(\s*-\s*\d+)?(\s*,\s*\d+(\s*-\s*\d+)?)*\s*,?\s*$/', $value)) {
+            return null;
+        }
+
+        $pages = [];
+
+        foreach (array_filter(array_map('trim', explode(',', $value)), 'strlen') as $part) {
+            $bounds = array_map('intval', array_map('trim', explode('-', $part)));
+            [$from, $to] = [min($bounds), max($bounds)];
+
+            if ($from < 1 || $to > self::MAX_PAGE) {
+                return null;
+            }
+
+            array_push($pages, ...range($from, $to));
+        }
+
+        $pages = array_values(array_unique($pages));
+        sort($pages);
+
+        return $pages === [] ? null : $pages;
+    }
+
+    /**
+     * [1, 2, 3, 5] → "1-3,5".
+     *
+     * @param  list<int>  $pages  sorted, unique
+     */
+    private static function spell(array $pages): string
+    {
+        $runs = [];
+        $start = $previous = array_shift($pages);
+
+        foreach ([...$pages, null] as $page) {
+            if ($page === $previous + 1) {
+                $previous = $page;
+
+                continue;
+            }
+
+            $runs[] = $start === $previous ? (string) $start : "{$start}-{$previous}";
+            $start = $previous = $page;
+        }
+
+        return implode(',', $runs);
     }
 
     /**

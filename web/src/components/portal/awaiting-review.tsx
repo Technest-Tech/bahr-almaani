@@ -7,11 +7,15 @@ import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
 import { isAbort, useFileTransfer } from "@/lib/use-transfer";
 import { formatRelative } from "@/lib/format";
-import type { Assignment, ProjectFile, StampPositions } from "@/lib/types";
+import type { Assignment, ProjectFile } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useConfirm } from "@/components/confirm";
-import { DeliverDialog } from "@/components/portal/deliver-dialog";
+import {
+  DeliverDialog,
+  type DeliveryCertifications,
+  type DeliveryPlacements,
+} from "@/components/portal/deliver-dialog";
 import { tooLarge, tooLargeMessage } from "@/lib/uploads";
 
 function formatBytes(bytes: number): string {
@@ -102,13 +106,17 @@ function DeliveryCard({
     if (addInput.current) addInput.current.value = "";
   }
 
-  async function submit(placements: Record<number, StampPositions>) {
+  async function submit(placements: DeliveryPlacements, certifications: DeliveryCertifications) {
     setSubmitting(true);
 
     const formData = new FormData();
     staged.forEach((file) => formData.append("files[]", file));
     Object.entries(placements).forEach(([index, placement]) =>
       formData.append(`stamp_placements[${index}]`, JSON.stringify(placement)),
+    );
+    // What each file carries — letterhead, its pages, seals (2026-11-14).
+    Object.entries(certifications).forEach(([index, certification]) =>
+      formData.append(`certification[${index}]`, JSON.stringify(certification)),
     );
     if (replacing) formData.append("replaces", String(replacing.id));
 

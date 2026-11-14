@@ -116,7 +116,7 @@ class ClientController extends Controller
                 (clone $projects)
                     ->with(['sourceLanguage', 'targetLanguage', 'invoice:id,number'])
                     // Uncapped now, so no per-row query for awaitsDocuments().
-                    ->withExists(['documentRequests as awaiting_documents' => fn ($query) => $query->pending()])
+                    ->withExists(['documentRequests as awaiting_documents' => fn ($query) => $query->pending()->forClient()])
                     ->latest('created_at')
                     ->get(),
             ),

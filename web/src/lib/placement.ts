@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import type { Placement, PlacementPages, StampPosition } from "@/lib/types";
+import type { PageSpec, Placement, StampPosition } from "@/lib/types";
 
 /** A4 portrait — the sheet the placement preview draws. */
 export const A4_MM = { width: 210, height: 297 };
@@ -155,9 +155,88 @@ export function sealRectMm(
 }
 
 /** Whether a seal set to `pages` is drawn on `page` of `pageCount` — the merge's rule. */
-export function sealOnPage(pages: PlacementPages, page: number, pageCount: number): boolean {
+export function sealOnPage(pages: PageSpec, page: number, pageCount: number): boolean {
+  if (pages === "all") return true;
   if (pages === "first") return page === 1;
   if (pages === "last") return page === pageCount;
 
-  return true;
+  return pageList(pages)?.includes(page) ?? false;
+}
+
+/** The highest page a page list may name — `PlacementConfig::MAX_PAGE`. */
+const MAX_PAGE = 999;
+
+const DIGITS: Record<string, string> = {
+  "٠": "0", "١": "1", "٢": "2", "٣": "3", "٤": "4", "٥": "5", "٦": "6", "٧": "7", "٨": "8", "٩": "9",
+  "۰": "0", "۱": "1", "۲": "2", "۳": "3", "۴": "4", "۵": "5", "۶": "6", "۷": "7", "۸": "8", "۹": "9",
+  "،": ",", "–": "-", "—": "-",
+};
+
+/**
+ * "1-3, 5" → [1, 2, 3, 5]; null when it is not a page list. Mirrors
+ * `PlacementConfig::pageList()` — Arabic-Indic digits and the Arabic comma included,
+ * because an Arabic keyboard types «١-٣، ٥».
+ */
+export function pageList(value: string): number[] | null {
+  const ascii = value.replace(/[٠-٩۰-۹،–—]/g, (char) => DIGITS[char] ?? char);
+
+  if (!/^\s*\d+(\s*-\s*\d+)?(\s*,\s*\d+(\s*-\s*\d+)?)*\s*,?\s*$/.test(ascii)) return null;
+
+  const pages = new Set<number>();
+
+  for (const part of ascii.split(",").map((piece) => piece.trim()).filter(Boolean)) {
+    const bounds = part.split("-").map((bound) => Number.parseInt(bound.trim(), 10));
+    const from = Math.min(...bounds);
+    const to = Math.max(...bounds);
+
+    if (from < 1 || to > MAX_PAGE) return null;
+    for (let page = from; page <= to; page++) pages.add(page);
+  }
+
+  return pages.size > 0 ? [...pages].sort((a, b) => a - b) : null;
+}
+
+/** The one stored spelling of a page choice ("1-3,5"), or null when it names no pages. */
+export function canonicalPages(value: string): PageSpec | null {
+  const trimmed = value.trim();
+  if (trimmed === "all" || trimmed === "first" || trimmed === "last") return trimmed;
+
+  const pages = pageList(trimmed);
+  if (!pages) return null;
+
+  const runs: string[] = [];
+  let start = pages[0];
+  let previous = pages[0];
+
+  for (const page of [...pages.slice(1), null]) {
+    if (page !== null && page === previous + 1) {
+      previous = page;
+      continue;
+    }
+    runs.push(start === previous ? String(start) : `${start}-${previous}`);
+    if (page !== null) start = previous = page;
+  }
+
+  return runs.join(",");
+}
+
+/** The page worth showing while placing on `pages`: null = the last (the API's default). */
+export function surfacePageFor(pages: PageSpec): number | null {
+  if (pages === "last") return null;
+  if (pages === "all" || pages === "first") return 1;
+
+  return pageList(pages)?.[0] ?? 1;
+}
+
+/** How a page choice reads to a person: «كل الصفحات», «الصفحات 1-3، 5». */
+export function pagesLabel(pages: PageSpec): string {
+  if (pages === "all") return "كل الصفحات";
+  if (pages === "first") return "الصفحة الأولى";
+  if (pages === "last") return "الصفحة الأخيرة";
+
+  const list = pageList(pages);
+
+  return list && list.length === 1
+    ? `الصفحة ${list[0].toLocaleString("ar-EG")}`
+    : `الصفحات ${pages.replace(/,/g, "، ")}`;
 }

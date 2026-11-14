@@ -35,6 +35,8 @@ interface PromptOptions {
   description?: string;
   label: string;
   placeholder?: string;
+  /** Pre-filled text the user edits rather than retypes. */
+  defaultValue?: string;
   confirmLabel?: string;
   destructive?: boolean;
 }
@@ -61,7 +63,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const prompt = useCallback((options: PromptOptions) => {
-    setPromptValue("");
+    setPromptValue(options.defaultValue ?? "");
     setPromptState(options);
     return new Promise<string | null>((resolve) => {
       promptResolver.current = resolve;

@@ -127,7 +127,7 @@ class ClientPortalController extends Controller
             'recent_projects' => ClientProjectResource::collection(
                 $this->visibleProjects($client)
                     ->with(['sourceLanguage', 'targetLanguage'])
-                    ->withExists(['documentRequests as awaiting_documents' => fn ($query) => $query->pending()])
+                    ->withExists(['documentRequests as awaiting_documents' => fn ($query) => $query->pending()->forClient()])
                     ->latest('created_at')
                     ->take(5)
                     ->get(),
@@ -141,7 +141,7 @@ class ClientPortalController extends Controller
             ->with(['sourceLanguage', 'targetLanguage', 'invoice:id,number'])
             // One EXISTS for the page: the card flags the projects still waiting
             // on the client, and the list never needs the requests themselves.
-            ->withExists(['documentRequests as awaiting_documents' => fn ($query) => $query->pending()])
+            ->withExists(['documentRequests as awaiting_documents' => fn ($query) => $query->pending()->forClient()])
             ->when($request->filled('stage'), function ($query) use ($request): void {
                 // Filtering happens on the client-facing stage, so the request never
                 // has to name an internal status.
@@ -166,7 +166,7 @@ class ClientPortalController extends Controller
                 ->visibleToClient()
                 ->orderBy('category')
                 ->orderByDesc('created_at'),
-            'documentRequests' => fn ($query) => $query->with([
+            'documentRequests' => fn ($query) => $query->forClient()->with([
                 'file:id,original_name',
                 // `superseded_at` is load-bearing, not decoration: without it the
                 // client sees a rejected file as still standing, offers to delete
@@ -292,6 +292,7 @@ class ClientPortalController extends Controller
             ? $project->documentRequests()
                 ->whereKey($validated['document_request_id'])
                 ->pending()
+                ->forClient()
                 ->first()
             : null;
 
@@ -332,6 +333,8 @@ class ClientPortalController extends Controller
             $this->officeRecipients($project, $documentRequest),
             new DocumentSuppliedNotification($project, $documentRequest, $client, count($files)),
         );
+
+        $documentRequest?->notifyRequestingTranslator();
 
         if ($documentRequest === null) {
             return response()->json([

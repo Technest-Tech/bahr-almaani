@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Notifications\RequestedDocumentArrivedNotification;
+use App\Services\PortalService;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -12,7 +14,11 @@ use Spatie\Activitylog\LogOptions;
 use Spatie\Activitylog\Traits\LogsActivity;
 
 /**
- * The office asking the client for a document a file cannot be translated without.
+ * Asking for a document a file cannot be translated without.
+ *
+ * The office asks the client; since 2026-10-11 the translator holding the project
+ * asks too, and their ask goes to whoever uploaded the file — the client, or a
+ * member of staff (`addressed_to_user_id`). A null addressee is the client.
  *
  * The row is the system of record for the ask — not the email, which is only a
  * nudge and which today does not send at all (production MAIL_HOST is still a
@@ -49,11 +55,14 @@ class DocumentRequest extends Model
         'status',
         'note',
         'requested_by',
+        'addressed_to_user_id',
+        'raised_by_translator',
     ];
 
     protected function casts(): array
     {
         return [
+            'raised_by_translator' => 'boolean',
             'fulfilled_at' => 'datetime',
             'cancelled_at' => 'datetime',
         ];
@@ -63,6 +72,18 @@ class DocumentRequest extends Model
     protected function pending(Builder $query): void
     {
         $query->where('status', self::STATUS_PENDING);
+    }
+
+    /** What the client is asked for — a request addressed to staff never reaches their area. */
+    #[Scope]
+    protected function forClient(Builder $query): void
+    {
+        $query->whereNull('addressed_to_user_id');
+    }
+
+    public function isForClient(): bool
+    {
+        return $this->addressed_to_user_id === null;
     }
 
     public function isPending(): bool
@@ -84,6 +105,12 @@ class DocumentRequest extends Model
     public function requester(): BelongsTo
     {
         return $this->belongsTo(User::class, 'requested_by');
+    }
+
+    /** The member of staff asked; null when the client is. */
+    public function addressee(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'addressed_to_user_id');
     }
 
     /** Everything ever sent against it, superseded rounds included. */
@@ -166,28 +193,58 @@ class DocumentRequest extends Model
     }
 
     /**
-     * Who hears that the client answered.
+     * Who in the office hears that the client answered.
      *
      * The PM who asked, and the project's creator when that is someone else —
      * requests outlive shifts, and the person who typed the ask may be off the
-     * day the scan finally arrives.
+     * day the scan finally arrives. A translator who asked is not on this list:
+     * the office's notice names the client, and the translator hears through
+     * notifyRequestingTranslator() instead.
      *
      * @return Collection<int, User>
      */
     public function recipients(): Collection
     {
         return User::query()
-            ->whereIn('id', array_filter([$this->requested_by, $this->project?->created_by]))
+            ->whereIn('id', array_filter([
+                $this->raised_by_translator ? null : $this->requested_by,
+                $this->addressed_to_user_id,
+                $this->project?->created_by,
+            ]))
             ->where('status', User::STATUS_ACTIVE)
             // Eager-loaded because every recipient's via() consults its mail preferences.
             ->with('notificationPreferences')
             ->get();
     }
 
+    /**
+     * Tell the translator who asked that their document is on the project.
+     *
+     * Only while they still hold it: a translator withdrawn since could not
+     * download the file, and a notice about it would only send them looking.
+     */
+    public function notifyRequestingTranslator(): void
+    {
+        if (! $this->raised_by_translator) {
+            return;
+        }
+
+        $translator = $this->requester;
+
+        if ($translator?->status !== User::STATUS_ACTIVE) {
+            return;
+        }
+
+        // The portal's own definition of "holding", revision rounds included.
+        if (app(PortalService::class)->currentAssignment($translator)?->project_id === $this->project_id) {
+            $translator->notify(new RequestedDocumentArrivedNotification($this->project, $this));
+        }
+    }
+
     public function getActivitylogOptions(): LogOptions
     {
         return LogOptions::defaults()
-            ->logOnly(['project_id', 'project_file_id', 'kind', 'status', 'note'])
+            ->logOnly(['project_id', 'project_file_id', 'kind', 'status', 'note', 'addressed_to_user_id'])
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs()
             ->useLogName('document_request');

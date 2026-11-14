@@ -126,16 +126,20 @@ class PortalService
      * @param  list<UploadedFile>  $uploads  one delivery round; a visa application can
      *                                       carry a passport, a licence and a contract
      * @param  array<int, array<int, array>>  $stampPlacements  where the translator dragged
-     *                                                         each seal on each upload:
-     *                                                         upload index → stamp id →
-     *                                                         position. Already sanitized
-     *                                                         by the controller; a seal
-     *                                                         with no entry keeps its
-     *                                                         template's own position.
+     *                                                          each seal on each upload:
+     *                                                          upload index → stamp id →
+     *                                                          position. Already sanitized
+     *                                                          by the controller; a seal
+     *                                                          with no entry keeps its
+     *                                                          template's own position.
+     * @param  array<int, array>  $certifications  what each upload carries — letterhead,
+     *                                             its pages, seals — upload index →
+     *                                             App\Support\FileCertification. Already
+     *                                             sanitized; the PM confirms it at approval.
      */
-    public function deliver(User $translator, array $uploads, array $stampPlacements = []): Assignment
+    public function deliver(User $translator, array $uploads, array $stampPlacements = [], array $certifications = []): Assignment
     {
-        return DB::transaction(function () use ($translator, $uploads, $stampPlacements): Assignment {
+        return DB::transaction(function () use ($translator, $uploads, $stampPlacements, $certifications): Assignment {
             $assignment = $this->currentAssignment($translator);
 
             abort_if($assignment === null, 404, __('portal.no_active_assignment'));
@@ -167,6 +171,9 @@ class PortalService
                     // Where this document's seals go. Per file, because the blank
                     // space on a passport is nowhere near the blank space on a lease.
                     'stamp_placements' => ($stampPlacements[$index] ?? []) ?: null,
+                    // And what it carries: a source the seal alone, its target the
+                    // letterhead too.
+                    'certification' => $certifications[$index] ?? null,
                 ]);
 
                 // The delivered file is counted like any other upload. It used to be
@@ -218,6 +225,7 @@ class PortalService
      *
      * @param  list<UploadedFile>  $uploads
      * @param  array<int, array<int, array>>  $stampPlacements  keyed by upload index, as in deliver()
+     * @param  array<int, array>  $certifications  keyed by upload index, as in deliver()
      */
     public function amendDelivery(
         User $translator,
@@ -225,8 +233,9 @@ class PortalService
         array $uploads,
         array $stampPlacements = [],
         ?int $replaces = null,
+        array $certifications = [],
     ): Assignment {
-        $replaced = DB::transaction(function () use ($translator, $project, $uploads, $stampPlacements, $replaces): ?ProjectFile {
+        $replaced = DB::transaction(function () use ($translator, $project, $uploads, $stampPlacements, $replaces, $certifications): ?ProjectFile {
             [$project, $round] = $this->lockAmendableDelivery($translator, $project);
 
             $replaced = $replaces !== null ? $this->roundFile($project, $round, $replaces) : null;
@@ -244,6 +253,7 @@ class PortalService
                     'size_bytes' => $upload->getSize(),
                     'version' => $round,
                     'stamp_placements' => ($stampPlacements[$index] ?? []) ?: null,
+                    'certification' => $certifications[$index] ?? null,
                 ]);
 
                 CountWordsJob::dispatch($file)->afterCommit();

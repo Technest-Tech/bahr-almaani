@@ -12,9 +12,11 @@ use App\Models\ProjectFile;
 use App\Notifications\RevisionRequestedNotification;
 use App\Services\DocumentMergeService;
 use App\Services\ProjectTransitionService;
+use App\Support\FileCertification;
 use App\Support\PlacementConfig;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
@@ -119,20 +121,37 @@ class ReviewController extends Controller
      * Nothing here defaults the choice: the UI makes the PM click «بدون ترويسة»
      * deliberately, so an uncertified final can never be produced by a stray click
      * on a dialog whose selection was simply left empty.
+     *
+     * Since 2026-11-14 the choice is made **per file**: `certification` maps each
+     * deliverable of the round to its own letterhead, letterhead pages and seals —
+     * the source with the seal alone, the target with the letterhead too. When it is
+     * sent it must cover every file of the round, and the project-level letterhead
+     * and seals are derived from it (they are what the project page shows, and what
+     * keeps a template in use from being deleted). Without it — a dialog loaded before
+     * the change — the old project-wide choice applies to every file, and any choice
+     * the translator stored on a file is cleared, because approval has the last word.
      */
     public function approve(Request $request, Project $project): ProjectResource
     {
         $activeStamp = Rule::exists('letterhead_templates', 'id')
             ->where('kind', LetterheadTemplate::KIND_STAMP)
             ->where('is_active', true);
+        $activeLetterhead = Rule::exists('letterhead_templates', 'id')
+            ->where('kind', LetterheadTemplate::KIND_LETTERHEAD)
+            ->where('is_active', true);
 
         $validated = $request->validate([
-            'letterhead_id' => [
-                'nullable', 'integer',
-                Rule::exists('letterhead_templates', 'id')
-                    ->where('kind', LetterheadTemplate::KIND_LETTERHEAD)
-                    ->where('is_active', true),
-            ],
+            'letterhead_id' => ['nullable', 'integer', $activeLetterhead],
+            // Per file: deliverable id → {letterhead_id, letterhead_pages, stamp_ids}.
+            // No `distinct` on the seals: Laravel would compare them across files, and
+            // the same seal on the source and the target is the normal case. Duplicates
+            // within one file are folded by FileCertification::sanitize().
+            'certification' => ['sometimes', 'array'],
+            'certification.*' => ['array'],
+            'certification.*.letterhead_id' => ['nullable', 'integer', $activeLetterhead],
+            'certification.*.letterhead_pages' => ['sometimes', 'nullable', PlacementConfig::pagesRule()],
+            'certification.*.stamp_ids' => ['sometimes', 'array', 'max:'.Project::MAX_STAMPS],
+            'certification.*.stamp_ids.*' => ['integer', $activeStamp],
             'stamp_ids' => ['sometimes', 'nullable', 'array', 'max:'.Project::MAX_STAMPS],
             'stamp_ids.*' => ['integer', 'distinct', $activeStamp],
             // One seal, as an approval dialog loaded before several were possible
@@ -156,16 +175,36 @@ class ReviewController extends Controller
 
         $placements = $this->stampPlacements($project, $validated['stamp_placements'] ?? [], $stampIds[0] ?? null);
 
+        $round = $this->roundFileIds($project);
+        $certifications = array_key_exists('certification', $validated)
+            ? $this->certifications($round, $validated['certification'] ?? [])
+            : null;
+        $letterheadId = $validated['letterhead_id'] ?? null;
+
+        if ($certifications !== null) {
+            // The project carries what its files carry: the first letterhead any of them
+            // uses, and every seal in the order first used.
+            $letterheadId = collect($certifications)->pluck('letterhead_id')->filter()->first();
+            $stampIds = collect($certifications)->pluck('stamp_ids')->flatten()->unique()->values()->all();
+        }
+
         // One transaction: an invalid transition must not leave a selection behind
         // on a project that was never approved.
-        $project = DB::transaction(function () use ($project, $request, $validated, $stampIds, $placements): Project {
+        $project = DB::transaction(function () use ($project, $request, $letterheadId, $stampIds, $placements, $round, $certifications): Project {
             $project->fill([
                 // Same rule as the seals: omitted means "without", not "keep whatever
                 // was on the record".
-                'letterhead_id' => $validated['letterhead_id'] ?? null,
+                'letterhead_id' => $letterheadId,
             ])->save();
 
             $project->syncStamps($stampIds);
+
+            // Every file of the round gets this approval's choice, or none — never a
+            // translator's proposal left standing behind an older dialog's approval.
+            $project->files()->whereKey($round)->get()
+                ->each(fn (ProjectFile $file) => $file
+                    ->forceFill(['certification' => $certifications[$file->id] ?? null])
+                    ->save());
 
             // Loaded and saved rather than mass-updated: a query-builder update
             // skips the model's array cast and would hand the driver a PHP array.
@@ -216,7 +255,9 @@ class ReviewController extends Controller
      *
      * The letterhead defaults to the project's current selection so the surface matches
      * what approval is about to produce; `letterhead_id` overrides it while the PM is
-     * still trying templates in the dialog.
+     * still trying templates in the dialog. `without_letterhead` asks for the bare page —
+     * a file certified with the seal alone, like a source — and `letterhead_pages` for
+     * the pages this file's letterhead is on, since both change the page's geometry.
      */
     public function stampSurface(Request $request, Project $project, ProjectFile $file, DocumentMergeService $merger): JsonResponse
     {
@@ -225,21 +266,26 @@ class ReviewController extends Controller
 
         $validated = $request->validate([
             'letterhead_id' => ['nullable', 'integer', 'exists:letterhead_templates,id'],
-            'page' => ['nullable', 'integer', 'min:1', 'max:500'],
+            'without_letterhead' => ['sometimes', 'boolean'],
+            'letterhead_pages' => ['sometimes', 'nullable', PlacementConfig::pagesRule()],
+            'page' => ['nullable', 'integer', 'min:1', 'max:'.PlacementConfig::MAX_PAGE],
         ]);
 
-        $letterhead = isset($validated['letterhead_id'])
-            ? LetterheadTemplate::query()
+        $letterhead = match (true) {
+            (bool) ($validated['without_letterhead'] ?? false) => null,
+            isset($validated['letterhead_id']) => LetterheadTemplate::query()
                 ->active()
                 ->where('kind', LetterheadTemplate::KIND_LETTERHEAD)
-                ->find($validated['letterhead_id'])
-            : $project->letterhead;
+                ->find($validated['letterhead_id']),
+            default => $project->letterhead,
+        };
 
         $surface = $merger->stampSurface(
             $file->disk_path,
             $file->original_name,
             $letterhead,
             $validated['page'] ?? null,
+            $validated['letterhead_pages'] ?? null,
         );
 
         return response()->json([
@@ -250,6 +296,53 @@ class ReviewController extends Controller
                 'page' => $surface['page'],
                 'pages' => $surface['pages'],
             ],
+        ]);
+    }
+
+    /**
+     * One delivered file rendered as approval would certify it — before approving.
+     *
+     * Asked for 2026-11-14 («يشوف شكله»): the window where each file's letterhead,
+     * seals and pages are chosen now shows the result, so nobody approves a seal they
+     * have only imagined. Takes the dialog's current choice for this file — the same
+     * `certification` and `stamp_placements` shapes approval takes — and writes
+     * nothing: no project_files row, no change to the project.
+     *
+     * Multipart like the translator's preview, so each value arrives JSON-encoded.
+     */
+    public function preview(Request $request, Project $project, ProjectFile $file, DocumentMergeService $merger): Response
+    {
+        abort_unless($file->project_id === $project->id, 404);
+        abort_unless($file->category === ProjectFile::CATEGORY_DELIVERABLE, 404);
+
+        $certification = FileCertification::sanitize($request->input('certification'));
+
+        abort_if($certification === null, 422, __('projects.certification_incomplete'));
+
+        $certification = FileCertification::onlyActive($certification);
+
+        $raw = $request->input('stamp_placements');
+        $placements = PlacementConfig::sanitizeStampMap(is_string($raw) ? json_decode($raw, true) : $raw);
+
+        $letterhead = $certification['letterhead_id'] !== null
+            ? LetterheadTemplate::find($certification['letterhead_id'])
+            : null;
+        $stamps = LetterheadTemplate::query()->whereIn('id', $certification['stamp_ids'])->get()->keyBy('id');
+
+        $pdf = $merger->mergeStoredFile(
+            $file->disk_path,
+            $file->original_name,
+            $letterhead,
+            array_values(array_filter(array_map(fn (int $id) => $stamps[$id] ?? null, $certification['stamp_ids']))),
+            null,
+            $placements,
+            $letterhead ? $certification['letterhead_pages'] : null,
+        );
+
+        return response($pdf, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="preview-'.$project->code.'.pdf"',
+            'Cache-Control' => 'private, no-store',
         ]);
     }
 
@@ -308,6 +401,52 @@ class ReviewController extends Controller
         }
 
         return $placements;
+    }
+
+    /**
+     * The deliverables of the newest round — the files approval certifies.
+     *
+     * @return list<int>
+     */
+    private function roundFileIds(Project $project): array
+    {
+        $version = $project->files()
+            ->where('category', ProjectFile::CATEGORY_DELIVERABLE)
+            ->max('version');
+
+        return $project->files()
+            ->where('category', ProjectFile::CATEGORY_DELIVERABLE)
+            ->where('version', $version)
+            ->pluck('id')
+            ->all();
+    }
+
+    /**
+     * The PM's per-file choice, for the files of this round.
+     *
+     * An id outside the round is dropped, like a stale seal position. A file of the
+     * round with no entry is refused: a certified document must never fall back to
+     * some other file's letterhead because the dialog left it out.
+     *
+     * @param  list<int>  $round
+     * @param  array<int|string, array>  $input
+     * @return array<int, array{letterhead_id: int|null, letterhead_pages: string, stamp_ids: list<int>}>
+     */
+    private function certifications(array $round, array $input): array
+    {
+        $certifications = [];
+
+        foreach ($input as $fileId => $entry) {
+            if (is_numeric($fileId) && in_array((int) $fileId, $round, true)) {
+                $certifications[(int) $fileId] = FileCertification::sanitize($entry);
+            }
+        }
+
+        $missing = array_diff($round, array_keys(array_filter($certifications)));
+
+        abort_if($missing !== [], 422, __('projects.certification_incomplete'));
+
+        return $certifications;
     }
 
     /**

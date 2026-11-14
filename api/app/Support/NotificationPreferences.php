@@ -30,6 +30,8 @@ final class NotificationPreferences
 
     public const CLIENT_PROJECT = 'client_project';
 
+    public const DOCUMENT_REQUESTED = 'document_requested';
+
     public const FEEDBACK = 'feedback';
 
     /**
@@ -82,6 +84,11 @@ final class NotificationPreferences
         self::DOCUMENT_SUPPLIED => [
             'label' => 'مستندات العملاء',
             'description' => 'عندما يرفع العميل مستنداً — طلبته منه أو أرسله من تلقاء نفسه — أو يسحبه.',
+            'mail' => true,
+        ],
+        self::DOCUMENT_REQUESTED => [
+            'label' => 'طلبات المترجمين',
+            'description' => 'عندما يطلب المترجم هوية أو مستنداً لملف رفعته — أو يصل المستند الذي طلبته أنت.',
             'mail' => true,
         ],
         self::CLIENT_PROJECT => [

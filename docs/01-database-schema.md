@@ -168,6 +168,7 @@ Primary key `(project_id, stamp_id)`; index on `stamp_id`.
 | count_source | varchar(10) | `auto` / `manual` — manual fallback for scanned docs (OCR is Phase 2) |
 | version | int | default 1; re-uploads increment |
 | stamp_placements | jsonb, null | Deliverables only: where each seal sits on this document, keyed by stamp id — `{"6": {"anchor": "top-left", "offset_x_mm": 54.5, "offset_y_mm": 138.5, "pages": "last"}}`. Only what was dragged is stored; the merge fills the rest from that seal's template. A seal with no entry sits at its template's position. |
+| certification | jsonb, null | Deliverables only (2026-11-14): what this document carries — `{"letterhead_id": 3, "letterhead_pages": "1-3,5", "stamp_ids": [6, 9]}`; `letterhead_id` null = no letterhead (a source), `stamp_ids` [] = no seal. Set by the translator at delivery, replaced at approval. Null = the project's letterhead and seals (files from before this column). See `App\Support\FileCertification`. |
 
 Index: `(project_id, category)`.
 
@@ -183,7 +184,9 @@ holder's ID, for the official spelling of a name.
 | kind | varchar(20) | `identity` / `supporting` |
 | status | varchar(20) | `pending` / `fulfilled` / `cancelled` |
 | note | text, null | Shown to the client verbatim |
-| requested_by | FK users | |
+| requested_by | FK users | The PM — or, when `raised_by_translator`, the translator. |
+| addressed_to_user_id | FK users, null | Who has to answer. Null = the client (every row before 2026-10-11). A translator's ask about a file staff uploaded names that uploader. `nullOnDelete`. |
+| raised_by_translator | boolean, default false | Asked from the portal (2026-10-11). The answer notifies the translator, not the office's "client answered" notice, which names the client. |
 | fulfilled_at / cancelled_at | timestamptz, null | |
 
 Index: `(project_id, status)` — the board's "waiting on the client" badge is an
