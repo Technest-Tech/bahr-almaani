@@ -1,3 +1,4 @@
+import { recordFailedRequest } from "@/lib/diagnostics";
 import { uploadTooLargeMessage } from "@/lib/uploads";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api/v1";
@@ -89,6 +90,7 @@ export async function api<T = unknown>(path: string, options: ApiOptions = {}): 
 
   if (!response.ok) {
     const body = await response.json().catch(() => ({ message: response.statusText }));
+    recordFailedRequest(rest.method ?? "GET", path, response.status, body.message ?? response.statusText);
     throw new ApiError(response.status, body.message ?? "حدث خطأ غير متوقع", body.errors);
   }
 
@@ -160,12 +162,14 @@ export function apiForm<T = unknown>(
             ? uploadTooLargeMessage()
             : (body.message ?? "حدث خطأ غير متوقع");
 
+        recordFailedRequest("POST", path, request.status, message);
         reject(new ApiError(request.status, message, body.errors));
       }
     };
 
     request.onerror = () => {
       settle();
+      recordFailedRequest("POST", path, 0, "network error");
       reject(new ApiError(0, "تعذر الاتصال بالخادم"));
     };
 

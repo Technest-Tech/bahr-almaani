@@ -48,6 +48,8 @@ export function NotificationsBell() {
     if (!notification.read_at) markOne.mutate(notification.id);
     if (PORTAL_TYPES.has(notification.data.type)) router.push("/portal");
     else if (notification.data.project_id) router.push(`/projects/${notification.data.project_id}`);
+    else if (notification.data.feedback_report_id)
+      router.push(`/feedback?open=${notification.data.feedback_report_id}`);
   }
 
   return (

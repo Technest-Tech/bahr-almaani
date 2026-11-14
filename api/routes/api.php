@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\V1\ClientPortalController;
 use App\Http\Controllers\Api\V1\DailyWordLogController;
 use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\DocumentRequestController;
+use App\Http\Controllers\Api\V1\FeedbackReportController;
 use App\Http\Controllers\Api\V1\InvoiceController;
 use App\Http\Controllers\Api\V1\LanguageController;
 use App\Http\Controllers\Api\V1\LetterheadController;
@@ -91,6 +92,19 @@ Route::prefix('v1')->group(function (): void {
 
         // Lookups
         Route::get('/languages', [LanguageController::class, 'index']);
+
+        // Team feedback — anyone signed in reports and follows their own;
+        // feedback.manage sees everyone's and triages.
+        Route::get('/feedback', [FeedbackReportController::class, 'index']);
+        Route::post('/feedback', [FeedbackReportController::class, 'store'])->middleware('throttle:20,1');
+        Route::middleware('permission:feedback.manage')->group(function (): void {
+            Route::get('/feedback/export', [FeedbackReportController::class, 'export']);
+            Route::patch('/feedback/{report}', [FeedbackReportController::class, 'update']);
+            Route::delete('/feedback/{report}', [FeedbackReportController::class, 'destroy']);
+        });
+        Route::get('/feedback/{report}', [FeedbackReportController::class, 'show'])->whereNumber('report');
+        Route::get('/feedback/{report}/attachments/{index}', [FeedbackReportController::class, 'attachment'])
+            ->whereNumber(['report', 'index']);
 
         // Users & roles (M2)
         Route::middleware('permission:users.view|users.manage')->group(function (): void {

@@ -44,6 +44,9 @@ class RolesAndPermissionsSeeder extends Seeder
         // Invoices — client billing (change request agreed 2026-09-05)
         'invoices.view',
         'invoices.manage',   // issue an invoice
+        // Team feedback — bug reports and suggestions from the floating button.
+        // Sending one needs no permission; this is seeing everyone's and triaging.
+        'feedback.manage',
     ];
 
     private const ROLES = [

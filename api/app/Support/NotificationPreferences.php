@@ -30,6 +30,8 @@ final class NotificationPreferences
 
     public const CLIENT_PROJECT = 'client_project';
 
+    public const FEEDBACK = 'feedback';
+
     /**
      * Family key => [label, description, mail default]. Labels are Arabic because the
      * settings screen renders this list verbatim.
@@ -85,6 +87,11 @@ final class NotificationPreferences
         self::CLIENT_PROJECT => [
             'label' => 'مشاريع العملاء',
             'description' => 'عندما يضيف عميل مشروعاً جديداً من حسابه على الموقع.',
+            'mail' => true,
+        ],
+        self::FEEDBACK => [
+            'label' => 'بلاغات الفريق',
+            'description' => 'عندما يبلّغ أحد أعضاء الفريق عن مشكلة أو يقترح ميزة من زر الملاحظات.',
             'mail' => true,
         ],
     ];

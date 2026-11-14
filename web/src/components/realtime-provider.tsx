@@ -73,6 +73,10 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
         if (notification.type === "client_project_submitted") {
           queryClient.invalidateQueries({ queryKey: ["projects"] });
         }
+        // A colleague used the floating feedback button.
+        if (notification.type === "feedback_reported") {
+          queryClient.invalidateQueries({ queryKey: ["feedback"] });
+        }
       })
       .listen(".project.delivered", () => {
         queryClient.invalidateQueries({ queryKey: ["projects"] });

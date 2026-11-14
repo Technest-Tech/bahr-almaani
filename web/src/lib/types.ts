@@ -421,6 +421,7 @@ export interface AppNotification {
   data: {
     type: string;
     project_id?: number;
+    feedback_report_id?: number;
     code?: string;
     message: string;
   };
@@ -622,3 +623,45 @@ export const COUNT_STATUS_LABELS: Record<ProjectFile["count_status"], string> = 
   failed: "فشل العد",
   not_applicable: "يتطلب عداً يدوياً",
 };
+
+/** A bug report or suggestion from the floating button (see FeedbackReportResource). */
+export type FeedbackType = "bug" | "feature" | "improvement" | "question";
+export type FeedbackPriority = "low" | "normal" | "high" | "critical";
+export type FeedbackStatus = "open" | "in_progress" | "resolved" | "dismissed";
+
+export interface FeedbackAttachment {
+  index: number;
+  name: string;
+  mime: string;
+  size: number;
+  is_image: boolean;
+}
+
+export interface FeedbackReport {
+  id: number;
+  type: FeedbackType;
+  priority: FeedbackPriority;
+  status: FeedbackStatus;
+  title: string;
+  description: string;
+  steps: string | null;
+  expected: string | null;
+  page_url: string | null;
+  context: {
+    user_agent?: string;
+    viewport?: { width: number; height: number };
+    screen?: { width: number; height: number; dpr: number };
+    timezone?: string;
+    errors?: { message: string; source?: string; at: string }[];
+    requests?: { method: string; path: string; status: number; message: string; at: string }[];
+    trail?: { path: string; at: string }[];
+    [key: string]: unknown;
+  };
+  attachments: FeedbackAttachment[];
+  admin_note: string | null;
+  reporter?: { id: number; name: string } | null;
+  resolver?: { id: number; name: string } | null;
+  resolved_at: string | null;
+  created_at: string;
+  updated_at: string;
+}

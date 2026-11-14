@@ -7,6 +7,7 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/layout/app-sidebar";
 import { TopBar } from "@/components/layout/top-bar";
 import { RealtimeProvider } from "@/components/realtime-provider";
+import { FeedbackButton } from "@/components/feedback/feedback-button";
 import { useAuth } from "@/lib/auth";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
@@ -34,6 +35,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <main className="flex-1 px-5 py-6 lg:px-8">{children}</main>
         </SidebarInset>
       </SidebarProvider>
+      <FeedbackButton />
     </RealtimeProvider>
   );
 }

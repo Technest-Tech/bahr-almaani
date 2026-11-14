@@ -7,6 +7,7 @@ import {
   Inbox,
   LayoutDashboard,
   MailOpen,
+  MessageSquareWarning,
   ReceiptText,
   Stamp,
   Users,
@@ -32,6 +33,8 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/reports", label: "التقارير", icon: BarChart3, permission: "reports.view" },
   { href: "/letterheads", label: "الترويسات والأختام", icon: Stamp, permission: "letterheads.view" },
   { href: "/activity", label: "سجل النشاط", icon: History, permission: "activity-log.view" },
+  // Everyone follows their own reports; feedback.manage sees the whole team's.
+  { href: "/feedback", label: "البلاغات والاقتراحات", icon: MessageSquareWarning, permission: null },
 ];
 
 /** Breadcrumb labels by path segment. Dynamic segments resolve to a generic label. */
@@ -49,5 +52,6 @@ export const BREADCRUMB_LABELS: Record<string, string> = {
   reports: "التقارير",
   letterheads: "الترويسات والأختام",
   activity: "سجل النشاط",
+  feedback: "البلاغات والاقتراحات",
   settings: "الإعدادات",
 };
