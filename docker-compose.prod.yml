@@ -149,6 +149,10 @@ services:
     # docker/fonts/ is picked up on the next restart; see docs/DEPLOYMENT.md §7.
     volumes:
       - ./docker/fonts:/usr/share/fonts/truetype/office:ro
+      # Which font draws what the named one cannot — Arabic in Calibri above all, which
+      # otherwise fell to DejaVu Sans and grew documents by pages (2026-11-25 report).
+      # See docker/fontconfig/59-office-fallback.conf.
+      - ./docker/fontconfig/59-office-fallback.conf:/etc/fonts/conf.d/59-office-fallback.conf:ro
     command:
       - gotenberg
       - --api-timeout=120s

@@ -60,4 +60,8 @@ return [
     // Per-file certification (2026-11-14) — see App\Support\FileCertification.
     'invalid_pages' => 'الصفحات غير صحيحة — اكتب «كل الصفحات» أو أرقاماً مثل 1-3، 5.',
     'certification_incomplete' => 'حدد ما يحمله كل ملف من ملفات التسليم (ترويسة، ختم، أو كلاهما) قبل الاعتماد.',
+
+    // Notes to the translator holding the file (2026-11-25).
+    'note' => 'الملاحظة',
+    'note_no_translator' => 'لا يوجد مترجم يعمل على هذا الملف الآن — الملاحظات تُرسل بعد الاستلام وحتى التسليم.',
 ];

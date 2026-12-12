@@ -32,6 +32,8 @@ final class NotificationPreferences
 
     public const DOCUMENT_REQUESTED = 'document_requested';
 
+    public const PROJECT_NOTE = 'project_note';
+
     public const FEEDBACK = 'feedback';
 
     /**
@@ -84,6 +86,11 @@ final class NotificationPreferences
         self::DOCUMENT_SUPPLIED => [
             'label' => 'مستندات العملاء',
             'description' => 'عندما يرفع العميل مستنداً — طلبته منه أو أرسله من تلقاء نفسه — أو يسحبه.',
+            'mail' => true,
+        ],
+        self::PROJECT_NOTE => [
+            'label' => 'ملاحظات مدير المشروع',
+            'description' => 'عندما يضيف مدير المشروع ملاحظة على الملف الذي تعمل عليه.',
             'mail' => true,
         ],
         self::DOCUMENT_REQUESTED => [

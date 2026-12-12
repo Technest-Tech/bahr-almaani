@@ -172,6 +172,18 @@ Primary key `(project_id, stamp_id)`; index on `stamp_id`.
 
 Index: `(project_id, category)`.
 
+### project_notes — the PM's notes to the translator holding the file (2026-12-12)
+| Column | Type | Notes |
+|---|---|---|
+| project_id | FK projects, cascade | |
+| assignment_id | FK assignments, null | The assignment it was sent to — who was holding the file. |
+| author_id | FK users, null | The PM who wrote it. |
+| body | text | Up to 2,000 characters. |
+| read_at | timestamptz, null | First time the translator had it on screen (`GET /portal/current`). |
+
+Asked 2026-11-25: «لو حابب يبعت ملحوظة جديدة للمترجم بعد استلام الملف». Only while the
+file is held (`claimed`, `revision_requested`); notifies the translator (`project_note`).
+
 ### document_requests — "this file needs an ID attached" (2026-09-09)
 The office discovers, after the file is already in the system, that a document
 cannot be translated correctly without a second one beside it — most often the

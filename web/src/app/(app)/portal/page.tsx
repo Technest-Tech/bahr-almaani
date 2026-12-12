@@ -12,6 +12,7 @@ import {
   Globe,
   IdCard,
   Inbox,
+  MessageSquare,
   Paperclip,
   Search,
   Send,
@@ -33,6 +34,7 @@ import {
   type Paginated,
   type Project,
   type ProjectFile,
+  type ProjectNote,
 } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -79,6 +81,8 @@ interface CurrentResponse {
   revision_note?: RevisionNote | null;
   /** Asks for documents on this project — the translator's and the office's. */
   document_requests?: DocumentRequest[];
+  /** The PM's notes on this file, newest first (2026-11-25). */
+  notes?: ProjectNote[];
 }
 
 export default function PortalPage() {
@@ -168,6 +172,7 @@ export default function PortalPage() {
           assignment={current.data}
           revisionNote={current.revision_note}
           documentRequests={current.document_requests ?? []}
+          notes={current.notes ?? []}
           onDelivered={invalidateAll}
           onRequestsChanged={() =>
             queryClient.invalidateQueries({ queryKey: ["portal-current"] })
@@ -378,12 +383,14 @@ function CurrentAssignmentCard({
   assignment,
   revisionNote,
   documentRequests,
+  notes,
   onDelivered,
   onRequestsChanged,
 }: {
   assignment: Assignment;
   revisionNote?: RevisionNote | null;
   documentRequests: DocumentRequest[];
+  notes: ProjectNote[];
   onDelivered: () => void;
   onRequestsChanged: () => void;
 }) {
@@ -549,6 +556,28 @@ function CurrentAssignmentCard({
               تعليمات خاصة
             </p>
             {project.instructions}
+          </div>
+        )}
+
+        {/* What the PM added after the file was claimed (2026-11-25), newest first. */}
+        {notes.length > 0 && (
+          <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm">
+            <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-primary">
+              <MessageSquare className="size-3.5" />
+              ملاحظات من مدير المشروع
+            </p>
+            <ul className="space-y-2">
+              {notes.map((note) => (
+                <li key={note.id} className="border-s-2 border-primary/30 ps-2.5">
+                  <p className="whitespace-pre-wrap">{note.body}</p>
+                  <p className="mt-0.5 flex items-center gap-2 text-[11px] text-muted-foreground">
+                    {note.author_name ?? "مدير المشروع"} ·{" "}
+                    {dateTimeFormatter.format(new Date(note.created_at))}
+                    {note.is_new && <ToneBadge tone="blue">جديدة</ToneBadge>}
+                  </p>
+                </li>
+              ))}
+            </ul>
           </div>
         )}
 

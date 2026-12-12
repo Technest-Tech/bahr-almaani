@@ -60,4 +60,8 @@ return [
     // Per-file certification (2026-11-14) — see App\Support\FileCertification.
     'invalid_pages' => 'Invalid pages — use all, first, last, or page numbers such as 1-3, 5.',
     'certification_incomplete' => 'Choose what every delivered file carries (letterhead, seal, or both) before approving.',
+
+    // Notes to the translator holding the file (2026-11-25).
+    'note' => 'note',
+    'note_no_translator' => 'No translator is working on this file now — notes can be sent between claiming and delivery.',
 ];

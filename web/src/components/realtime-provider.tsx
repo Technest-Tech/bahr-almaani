@@ -28,6 +28,8 @@ const PORTAL_NOTIFICATION_TYPES = new Set([
   "project_withdrawn",
   // The document the translator asked for is on their file now.
   "requested_document_arrived",
+  // The PM added a note to the file they are working on.
+  "project_note",
 ]);
 
 /**

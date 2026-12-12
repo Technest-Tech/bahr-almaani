@@ -18,6 +18,7 @@ use App\Http\Controllers\Api\V1\PortalController;
 use App\Http\Controllers\Api\V1\PortalDocumentRequestController;
 use App\Http\Controllers\Api\V1\ProjectController;
 use App\Http\Controllers\Api\V1\ProjectFileController;
+use App\Http\Controllers\Api\V1\ProjectNoteController;
 use App\Http\Controllers\Api\V1\PublicQuoteRequestController;
 use App\Http\Controllers\Api\V1\QuoteRequestController;
 use App\Http\Controllers\Api\V1\ReportController;
@@ -151,6 +152,7 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/projects/filter-options', [ProjectController::class, 'filterOptions']);
             Route::get('/projects/{project}', [ProjectController::class, 'show']);
             Route::get('/projects/{project}/timeline', [ProjectController::class, 'timeline']);
+            Route::get('/projects/{project}/notes', [ProjectNoteController::class, 'index']);
             Route::get('/projects/{project}/files/{file}/download', [ProjectFileController::class, 'download']);
             Route::get('/projects/{project}/final-file', [ProjectFileController::class, 'finalFile']);
             Route::get('/projects/{project}/final-files', [ProjectFileController::class, 'finalArchive']);
@@ -168,6 +170,8 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/projects/{project}/files', [ProjectFileController::class, 'store']);
             Route::delete('/projects/{project}/files/{file}', [ProjectFileController::class, 'destroy']);
             Route::put('/projects/{project}/files/{file}/manual-count', [ProjectFileController::class, 'manualCount']);
+            // A note to the translator working on the file (2026-11-25).
+            Route::post('/projects/{project}/notes', [ProjectNoteController::class, 'store'])->middleware('throttle:30,1');
 
             // Asking the client for a missing document (identity papers and the like).
             Route::post('/projects/{project}/document-requests', [DocumentRequestController::class, 'store']);

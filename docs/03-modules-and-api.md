@@ -109,6 +109,12 @@ POST   /projects/{id}/files          (presigned upload init: category source|ref
 DELETE /projects/{id}/files/{fileId} (draft only)
 PUT    /projects/{id}/files/{fileId}/manual-count   (scanned-doc fallback)
 GET    /projects/{id}/timeline       (status_transitions history)
+GET    /projects/{id}/notes          (the PM's notes to the translator, newest first, with
+                                      read_at — 2026-12-12)
+POST   /projects/{id}/notes          (projects.manage; {body} — only while claimed or
+                                      revision_requested, else 422; notifies the
+                                      translator; they are listed in /portal/current
+                                      `notes` and marked read there)
 GET    /languages · GET /countries
 ```
 

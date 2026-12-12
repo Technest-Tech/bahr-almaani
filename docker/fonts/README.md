@@ -26,6 +26,24 @@ Whatever the office actually types in. So far, from their delivered files:
 | Aptos, Aptos Display | Microsoft 365 | Default in current Word |
 | Arial, Times New Roman | Windows / Office | Metric-compatible substitutes already exist (Liberation) |
 
+**Calibri must be the Windows 10/11 one.** Word 2019 sets most of the office's Arabic in
+Calibri, and the Windows Calibri (6.x) carries Arabic glyphs — Word's own PDFs embed
+Calibri for that text. The copy installed in November 2026 (5.72, from a font site) has
+no Arabic at all, so LibreOffice had to borrow another font for every Arabic character.
+Check a candidate before installing it:
+
+```bash
+fc-query -f '%{fontversion} %{lang}\n' calibri.ttf | tr '|' '\n' | grep -x ar   # must print "ar"
+```
+
+Until the office's own `calibri.ttf`, `calibrib.ttf`, `calibrii.ttf` and `calibriz.ttf`
+are here, `docker/fontconfig/59-office-fallback.conf` decides what draws the Arabic:
+**Arial**, the closest installed match to Calibri's Arabic in Word's own PDFs, instead of
+fontconfig's default DejaVu Sans (2026-12-12: four real deliveries with a Word-exported
+twin came out at Word's exact page count, where DejaVu added a page to two of them). The
+same file stands in for fonts that are not installed at all — Tahoma, Segoe UI and
+Microsoft Sans Serif with Arial, Aptos with Calibri.
+
 To find what a specific `.docx` needs:
 
 ```bash

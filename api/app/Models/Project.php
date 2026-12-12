@@ -168,6 +168,12 @@ class Project extends Model
         return $this->hasMany(Assignment::class);
     }
 
+    /** Notes the PM sent to the translator working on it — see ProjectNote. */
+    public function notes(): HasMany
+    {
+        return $this->hasMany(ProjectNote::class);
+    }
+
     /** Documents the office has asked the client for — see App\Models\DocumentRequest. */
     public function documentRequests(): HasMany
     {

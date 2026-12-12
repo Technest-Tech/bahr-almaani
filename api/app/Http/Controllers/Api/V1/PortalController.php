@@ -16,6 +16,7 @@ use App\Models\LetterheadTemplate;
 use App\Support\Uploads;
 use App\Models\Project;
 use App\Models\ProjectFile;
+use App\Models\ProjectNote;
 use App\Notifications\ProjectDeliveredNotification;
 use App\Services\DocumentMergeService;
 use App\Services\PortalService;
@@ -82,6 +83,16 @@ class PortalController extends Controller
 
         $revision = $this->portal->revisionNote($assignment->project);
 
+        // The PM's notes on this file, newest first. Each is "new" until the first time
+        // the translator has it on screen — which is now, so it is marked read here and
+        // the PM's view shows that it arrived.
+        $notes = $assignment->project->notes()->with('author:id,name')->latest()->get();
+        $unread = $notes->whereNull('read_at')->pluck('id');
+
+        if ($unread->isNotEmpty()) {
+            ProjectNote::query()->whereKey($unread)->update(['read_at' => now()]);
+        }
+
         return response()->json([
             'data' => AssignmentResource::make($assignment)->resolve($request),
             'revision_note' => $revision ? [
@@ -96,6 +107,13 @@ class PortalController extends Controller
             // translator — so a second ask for the same ID is not the first they
             // hear of the first. Only what still answers: a rejected scan never
             // reaches the translator.
+            'notes' => $notes->map(fn (ProjectNote $note): array => [
+                'id' => $note->id,
+                'body' => $note->body,
+                'author_name' => $note->author?->name,
+                'created_at' => $note->created_at?->toIso8601String(),
+                'is_new' => $unread->contains($note->id),
+            ])->values(),
             'document_requests' => DocumentRequestResource::collection(
                 $assignment->project->documentRequests()
                     ->where('status', '!=', DocumentRequest::STATUS_CANCELLED)

@@ -61,6 +61,7 @@ import { useConfirm } from "@/components/confirm";
 import { TemplateAsset } from "@/components/letterheads/template-asset";
 import { ApproveDialog } from "@/components/projects/approve-dialog";
 import { certificationLabel } from "@/components/letterheads/file-certification";
+import { TranslatorNotesCard } from "@/components/projects/translator-notes-card";
 import { RevisionRequestDialog } from "@/components/projects/revision-request-dialog";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
@@ -634,6 +635,8 @@ export default function ProjectDetailPage() {
             </CardContent>
           </Card>
         )}
+
+        <TranslatorNotesCard projectId={project.id} status={project.status} canSend={canManage} />
 
         {(project.letterhead || (project.stamps?.length ?? 0) > 0) && (
           <Card className="gap-0 py-0">

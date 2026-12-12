@@ -27,6 +27,7 @@ const PORTAL_TYPES = new Set([
   // The document a translator asked for arrived — on their portal, not a project
   // page they cannot open.
   "requested_document_arrived",
+  "project_note",
 ]);
 
 export function NotificationsBell() {

@@ -242,6 +242,19 @@ Even with the right font, LibreOffice pagination is not guaranteed to match Word
 the page — line-breaking differs slightly. With the correct font it is close; with a
 substituted one it is not.
 
+**What draws a character the named font cannot (2026-12-12).** Word 2019 sets most of
+the office's Arabic in **Calibri**, whose Windows 10/11 version carries Arabic glyphs;
+the Calibri installed here (5.72) has none, so LibreOffice fell back to DejaVu Sans —
+larger, so documents grew by pages (production: DejaVu in 67 of 74 converted Word
+files; the 2026-11-25 «بيكبر الكلام» report). `docker/fontconfig/59-office-fallback.conf`,
+mounted into Gotenberg's `/etc/fonts/conf.d/`, now puts **Arial** behind Calibri and
+the other Latin-only fonts, and stands in for missing ones (Tahoma, Segoe UI → Arial;
+Aptos → Calibri). Four real deliveries with a Word-exported twin then matched Word's page
+count exactly. The proper cure is still the office's own `calibri*.ttf` from a Windows
+PC in `docker/fonts/` — see that README for the check. A change to the conf needs
+`docker compose -f docker-compose.prod.yml up -d gotenberg`; the deploy does that when
+the compose file changed.
+
 ## 8. PDFs the merge cannot open
 
 FPDI 2.x (free) has no reader for object streams or compressed cross-reference

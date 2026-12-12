@@ -352,6 +352,20 @@ export interface DocumentRequest {
   addressee_name?: string | null;
 }
 
+/** A note the PM sent to the translator working on the file (2026-11-25). */
+export interface ProjectNote {
+  id: number;
+  body: string;
+  author_name?: string | null;
+  /** The office's view only: who it went to. */
+  translator_name?: string | null;
+  /** When the translator first had it on screen; null = not yet. */
+  read_at?: string | null;
+  created_at: string;
+  /** The portal only: first time this translator sees it. */
+  is_new?: boolean;
+}
+
 export const DOCUMENT_KIND_LABELS: Record<DocumentKind, string> = {
   identity: "إثبات هوية",
   supporting: "مستند داعم",
