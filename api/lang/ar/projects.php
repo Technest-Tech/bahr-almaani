@@ -61,6 +61,7 @@ return [
     'invalid_pages' => 'الصفحات غير صحيحة — اكتب «كل الصفحات» أو أرقاماً مثل 1-3، 5.',
     'certification_incomplete' => 'حدد ما يحمله كل ملف من ملفات التسليم (ترويسة، ختم، أو كلاهما) قبل الاعتماد.',
     'typography_unsupported' => 'تغيير الخط والحجم متاح لملفات Word ‏(docx) فقط — «:file» ليس منها.',
+    'typography_font_missing' => 'الخط «:font» المختار للملف «:file» لم يعد موجوداً. ارفعه من جديد أو اختر خطاً آخر من المعاينة.',
     'typography_failed' => 'تعذر تغيير الخط أو الحجم في «:file». أعد حفظ الملف من Word ثم حاول مرة أخرى، أو اترك خط الملف كما هو.',
 
     // Notes to the translator holding the file (2026-11-25).

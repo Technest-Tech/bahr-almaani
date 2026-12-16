@@ -18,6 +18,7 @@ import { Switch } from "@/components/ui/switch";
 import { PageHeader } from "@/components/page-header";
 import { ToneBadge } from "@/components/tone-badge";
 import { useConfirm } from "@/components/confirm";
+import { FontsSection } from "@/components/letterheads/fonts-section";
 import { TemplateAsset } from "@/components/letterheads/template-asset";
 import { TemplateFormDialog } from "@/components/letterheads/template-form-dialog";
 import { useAuth } from "@/lib/auth";
@@ -254,6 +255,8 @@ export default function LetterheadsPage() {
           </section>
         );
       })}
+
+      {canManage && <FontsSection />}
 
       <TemplateFormDialog
         key={

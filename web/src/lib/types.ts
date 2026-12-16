@@ -199,6 +199,20 @@ export type PlacementPages = "all" | "first" | "last";
  */
 export type PageSpec = PlacementPages | (string & {});
 
+/** A font file the office uploaded (letterheads page, «الخطوط»). */
+export interface DocumentFont {
+  id: number;
+  family: string;
+  bold: boolean;
+  italic: boolean;
+  has_arabic: boolean;
+  original_name: string;
+  /** Ready once a conversion was seen to draw with it. */
+  status: "pending" | "ready" | "failed";
+  uploaded_by: string | null;
+  created_at: string;
+}
+
 /**
  * What one delivered document carries — `App\Support\FileCertification`. A source
  * carries the seal alone, its target the letterhead too. Null on a file = the

@@ -145,17 +145,18 @@ final class FileCertification
                     ?? throw new RuntimeException("A seal chosen for {$file->original_name} no longer exists."),
                 $certification['stamp_ids'],
             ),
-            'typography' => self::typography($certification),
+            // From the stored row: sanitize() drops a font that has since been removed.
+            'typography' => self::typography($file->certification),
         ];
     }
 
     /**
-     * The font and size step of a sanitized certification; null = the document's own.
+     * The font and size step of a stored or sanitized certification; null = the document's own.
      *
      * @return array{font: string|null, font_size_delta: int}|null
      */
     public static function typography(array $certification): ?array
     {
-        return DocxTypography::sanitize($certification['font'] ?? null, $certification['font_size_delta'] ?? null);
+        return DocxTypography::shape($certification['font'] ?? null, $certification['font_size_delta'] ?? null);
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\DocumentFont;
 use ZipArchive;
 
 /**
@@ -24,9 +25,9 @@ use ZipArchive;
 class DocxTypography
 {
     /**
-     * The fonts offered, by the name Word gives them. Every one is installed on the
-     * converter (docker/fonts/); a name that is not would be silently substituted.
-     * Mirrored in web/src/lib/typography.ts.
+     * The fonts installed on the converter (docker/fonts/), by the name Word gives
+     * them. fonts() adds the ones the office uploaded; a name that is neither would be
+     * silently substituted.
      */
     public const FONTS = [
         'Sakkal Majalla',
@@ -51,14 +52,49 @@ class DocxTypography
     /** Bullets and tick boxes are characters OF these fonts; another font draws junk. */
     private const SYMBOL_FONT = '/symbol|dings|MT Extra/i';
 
+    /** @return list<string> every font the preview may offer, uploads included once proven */
+    public static function fonts(): array
+    {
+        $uploaded = DocumentFont::query()
+            ->where('status', DocumentFont::STATUS_READY)
+            ->distinct()
+            ->orderBy('family')
+            ->pluck('family')
+            ->all();
+
+        return array_values(array_unique([...self::FONTS, ...$uploaded]));
+    }
+
     /**
-     * The choice in its stored shape, or null when the document keeps its own look.
+     * Whether a font already chosen can still be drawn. Looser than fonts(): while a
+     * replacement file is being checked, documents confirmed in that font still merge.
+     */
+    public static function available(string $font): bool
+    {
+        return in_array($font, self::FONTS, true)
+            || DocumentFont::query()->where('family', $font)->where('status', '!=', DocumentFont::STATUS_FAILED)->exists();
+    }
+
+    /**
+     * A new choice in its stored shape, or null when the document keeps its own look.
+     * A font that is not offered is dropped.
      *
      * @return array{font: string|null, font_size_delta: int}|null
      */
     public static function sanitize(mixed $font, mixed $delta): ?array
     {
-        $font = is_string($font) && in_array($font, self::FONTS, true) ? $font : null;
+        return self::shape(is_string($font) && in_array($font, self::fonts(), true) ? $font : null, $delta);
+    }
+
+    /**
+     * A stored choice, font unchecked: one removed since must stop the merge
+     * (DocumentMergeService::convert()), not vanish from it.
+     *
+     * @return array{font: string|null, font_size_delta: int}|null
+     */
+    public static function shape(mixed $font, mixed $delta): ?array
+    {
+        $font = is_string($font) && $font !== '' ? $font : null;
         $delta = is_numeric($delta) ? max(self::MIN_DELTA, min(self::MAX_DELTA, (int) $delta)) : 0;
 
         return $font === null && $delta === 0 ? null : ['font' => $font, 'font_size_delta' => $delta];
@@ -169,7 +205,10 @@ class DocxTypography
 
         return str_replace(
             '<w:rFonts',
-            sprintf('<w:rFonts w:ascii="%1$s" w:hAnsi="%1$s" w:cs="%1$s"', $font),
+            sprintf(
+                '<w:rFonts w:ascii="%1$s" w:hAnsi="%1$s" w:cs="%1$s"',
+                htmlspecialchars($font, ENT_XML1 | ENT_QUOTES),
+            ),
             $tag,
         );
     }

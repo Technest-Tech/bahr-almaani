@@ -1,5 +1,6 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -21,6 +22,7 @@ import type {
   ProjectFile,
   StampPosition,
 } from "@/lib/types";
+import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -48,7 +50,6 @@ import type { StampSurface } from "@/components/letterheads/stamp-positioner";
 import { canonicalPages, pageList } from "@/lib/placement";
 import {
   canRestyle,
-  DOCUMENT_FONTS,
   isOwnTypography,
   MAX_SIZE_DELTA,
   MIN_SIZE_DELTA,
@@ -682,6 +683,13 @@ function PreviewDialog({
 }) {
   const [choice, setChoice] = useState(initial);
   const [attempt, setAttempt] = useState(0);
+  const { data: offered = [] } = useQuery({
+    queryKey: ["document-fonts"],
+    queryFn: () => api<{ data: string[] }>("/document-fonts").then((r) => r.data),
+    enabled: adjustable,
+  });
+  // A font chosen earlier stays visible even if it has been removed since.
+  const fonts = choice.font && !offered.includes(choice.font) ? [...offered, choice.font] : offered;
   const [shown, setShown] = useState<{ choice: Typography; url: string } | null>(null);
   const [failed, setFailed] = useState<{ choice: Typography; message: string } | null>(null);
   // Going back to a look already rendered is instant; all are released on close.
@@ -767,9 +775,9 @@ function PreviewDialog({
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="own">خط الملف الأصلي</SelectItem>
-                  {DOCUMENT_FONTS.map((font) => (
-                    <SelectItem key={font.value} value={font.value}>
-                      {font.label}
+                  {fonts.map((font) => (
+                    <SelectItem key={font} value={font}>
+                      {font}
                     </SelectItem>
                   ))}
                 </SelectContent>

@@ -154,7 +154,7 @@ class ReviewController extends Controller
             'certification.*.stamp_ids' => ['sometimes', 'array', 'max:'.Project::MAX_STAMPS],
             'certification.*.stamp_ids.*' => ['integer', $activeStamp],
             // The look chosen in the preview; absent = the document's own.
-            'certification.*.font' => ['sometimes', 'nullable', Rule::in(DocxTypography::FONTS)],
+            'certification.*.font' => ['sometimes', 'nullable', Rule::in(DocxTypography::fonts())],
             'certification.*.font_size_delta' => ['sometimes', 'integer', 'between:'.DocxTypography::MIN_DELTA.','.DocxTypography::MAX_DELTA],
             'stamp_ids' => ['sometimes', 'nullable', 'array', 'max:'.Project::MAX_STAMPS],
             'stamp_ids.*' => ['integer', 'distinct', $activeStamp],
@@ -273,7 +273,7 @@ class ReviewController extends Controller
             'without_letterhead' => ['sometimes', 'boolean'],
             'letterhead_pages' => ['sometimes', 'nullable', PlacementConfig::pagesRule()],
             'page' => ['nullable', 'integer', 'min:1', 'max:'.PlacementConfig::MAX_PAGE],
-            'font' => ['sometimes', 'nullable', Rule::in(DocxTypography::FONTS)],
+            'font' => ['sometimes', 'nullable', Rule::in(DocxTypography::fonts())],
             'font_size_delta' => ['sometimes', 'integer', 'between:'.DocxTypography::MIN_DELTA.','.DocxTypography::MAX_DELTA],
         ]);
 

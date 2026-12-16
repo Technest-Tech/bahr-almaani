@@ -4,6 +4,10 @@ Drop `.ttf` / `.otf` files here. They are mounted read-only into the Gotenberg
 container at `/usr/share/fonts/truetype/office` and picked up by LibreOffice on the
 next `docker compose up -d gotenberg`.
 
+> Since 2026-12-16 the office can upload its own fonts from the letterheads page
+> («الخطوط»); those live in the `office-fonts` volume, not here, and win over a file
+> here of the same name. This directory is the base set every install starts from.
+
 ## Why this directory exists
 
 LibreOffice re-paginates a document whenever it cannot find the font it was written

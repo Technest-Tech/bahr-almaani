@@ -94,6 +94,8 @@ x-php-service: &php-service
   environment: *php-env
   volumes:
     - storage:/var/www/html/storage
+    # Fonts the office uploads; the converter mounts the same volume (below).
+    - office-fonts:/var/www/html/storage/app/fonts
     # Shared so `artisan config:cache` in the deploy step is visible to every
     # role; seeded from the image the first time the volume is created.
     - bootstrap-cache:/var/www/html/bootstrap/cache
@@ -149,6 +151,9 @@ services:
     # docker/fonts/ is picked up on the next restart; see docs/DEPLOYMENT.md §7.
     volumes:
       - ./docker/fonts:/usr/share/fonts/truetype/office:ro
+      # The office's own uploads («الخطوط»). No restart needed: LibreOffice rereads its
+      # fonts each time Gotenberg recycles it — see App\Jobs\ActivateDocumentFontsJob.
+      - office-fonts:/usr/share/fonts/truetype/uploaded:ro
       # Which font draws what the named one cannot — Arabic in Calibri above all, which
       # otherwise fell to DejaVu Sans and grew documents by pages (2026-11-25 report).
       # See docker/fontconfig/59-office-fallback.conf.
@@ -225,5 +230,6 @@ volumes:
   redisdata:
   meilidata:
   storage:          # uploads, letterhead assets, exports, final files
+  office-fonts:     # fonts uploaded by the office, shared with gotenberg
   bootstrap-cache:  # config/route/view/event caches written by deploy.sh
   certbot-webroot:  # ACME challenge files written by certbot on the host

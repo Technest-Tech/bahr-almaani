@@ -299,7 +299,7 @@ class PortalController extends Controller
             // One seal, as a preview screen loaded before several were possible sends it.
             'stamp_id' => ['nullable', 'integer', 'exists:letterhead_templates,id'],
             'letterhead_pages' => ['sometimes', 'nullable', PlacementConfig::pagesRule()],
-            'font' => ['sometimes', 'nullable', Rule::in(DocxTypography::FONTS)],
+            'font' => ['sometimes', 'nullable', Rule::in(DocxTypography::fonts())],
             'font_size_delta' => ['sometimes', 'integer', 'between:'.DocxTypography::MIN_DELTA.','.DocxTypography::MAX_DELTA],
         ]);
 
@@ -372,7 +372,7 @@ class PortalController extends Controller
             'letterhead_id' => ['nullable', 'integer', 'exists:letterhead_templates,id'],
             // The pages this file's letterhead is on — they change the page's geometry.
             'letterhead_pages' => ['sometimes', 'nullable', PlacementConfig::pagesRule()],
-            'font' => ['sometimes', 'nullable', Rule::in(DocxTypography::FONTS)],
+            'font' => ['sometimes', 'nullable', Rule::in(DocxTypography::fonts())],
             'font_size_delta' => ['sometimes', 'integer', 'between:'.DocxTypography::MIN_DELTA.','.DocxTypography::MAX_DELTA],
             'page' => ['nullable', 'integer', 'min:1', 'max:'.PlacementConfig::MAX_PAGE],
         ]);

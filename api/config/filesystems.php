@@ -38,6 +38,17 @@ return [
             'report' => false,
         ],
 
+        // The office's uploaded fonts. Mounted read-only into the converter
+        // (docker-compose.prod.yml), which runs as another user — hence world-readable.
+        'fonts' => [
+            'driver' => 'local',
+            'root' => storage_path('app/fonts'),
+            'visibility' => 'public',
+            'directory_visibility' => 'public',
+            'throw' => true,
+            'report' => false,
+        ],
+
         'public' => [
             'driver' => 'local',
             'root' => storage_path('app/public'),

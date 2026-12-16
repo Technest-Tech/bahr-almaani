@@ -6,7 +6,7 @@ set -e
 # Storage is a named volume, so its ownership is not what the image baked in.
 if [ "$(id -u)" = "0" ]; then
     mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views \
-             storage/logs storage/app/private
+             storage/logs storage/app/private storage/app/fonts
     chown -R www-data:www-data storage bootstrap/cache 2>/dev/null || true
 fi
 

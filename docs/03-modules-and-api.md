@@ -266,8 +266,12 @@ The translator's choice is stored at delivery and the PM's dialog opens on it.
 
 - `font` / `font_size_delta` (optional, .docx only, 2026-12-16): chosen in the preview,
   stored in `certification`, also accepted by both `preview` and `stamp-surface`
-  endpoints; a non-.docx file gets 422. New fonts go in `DocxTypography::FONTS`,
-  `web/src/lib/typography.ts` **and** `docker/fonts/`
+  endpoints; a non-.docx file gets 422
+- **Office fonts** (2026-12-16): `GET|POST /fonts`, `DELETE /fonts/{id}`
+  (`letterheads.manage`) and `GET /document-fonts` (names the preview offers, any staff
+  user). Files live on the `fonts` disk = the `office-fonts` volume Gotenberg mounts.
+  `ActivateDocumentFontsJob` converts a probe page until it is drawn in the font, then
+  marks it `ready`; no converter restart is needed
 - `project_files.certification` = `{letterhead_id, letterhead_pages, stamp_ids}`
   (`App\Support\FileCertification`). Each seal's pages stay in `stamp_placements`.
   Null = the project's letterhead and seals — every file delivered before this.

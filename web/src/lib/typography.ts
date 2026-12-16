@@ -1,17 +1,9 @@
 /**
  * The font and size a Word file is certified in — mirrors `App\Support\DocxTypography`.
  *
- * Only fonts installed on the converter are offered: any other name would be silently
- * swapped for a substitute, and the preview would show a font nobody chose.
+ * The fonts come from the server (`GET /document-fonts`): the installed ones plus any
+ * the office uploaded, and never one the converter would silently swap.
  */
-export const DOCUMENT_FONTS: { value: string; label: string }[] = [
-  { value: "Sakkal Majalla", label: "Sakkal Majalla" },
-  { value: "Simplified Arabic", label: "Simplified Arabic" },
-  { value: "Times New Roman", label: "Times New Roman" },
-  { value: "Arial", label: "Arial" },
-  { value: "Calibri", label: "Calibri" },
-];
-
 export const MIN_SIZE_DELTA = -4;
 export const MAX_SIZE_DELTA = 8;
 

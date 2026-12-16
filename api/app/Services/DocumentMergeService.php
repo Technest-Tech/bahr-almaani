@@ -74,6 +74,11 @@ class DocumentMergeService
             422,
             __('projects.typography_unsupported', ['file' => $originalName]),
         );
+        abort_if(
+            isset($typography['font']) && ! DocxTypography::available($typography['font']),
+            422,
+            __('projects.typography_font_missing', ['font' => $typography['font'] ?? '', 'file' => $originalName]),
+        );
 
         $extension = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
         $contents = Storage::disk('local')->get($diskPath);

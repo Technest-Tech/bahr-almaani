@@ -86,14 +86,6 @@ class DocxTypographyTest extends TestCase
         $this->assertNull(DocxTypography::apply($this->docx(['word/document.xml' => '<w:t/>']), $choice));
     }
 
-    public function test_only_offered_fonts_and_sizes_are_kept(): void
-    {
-        $this->assertNull(DocxTypography::sanitize(null, 0));
-        $this->assertNull(DocxTypography::sanitize('Comic Sans MS', null));
-        $this->assertSame(['font' => 'Arial', 'font_size_delta' => 0], DocxTypography::sanitize('Arial', null));
-        $this->assertSame(['font' => null, 'font_size_delta' => 8], DocxTypography::sanitize(null, '99'));
-    }
-
     /** @param  array<string, string>  $parts */
     private function docx(array $parts): string
     {

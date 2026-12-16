@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\V1\ClientController;
 use App\Http\Controllers\Api\V1\ClientPortalController;
 use App\Http\Controllers\Api\V1\DailyWordLogController;
 use App\Http\Controllers\Api\V1\DashboardController;
+use App\Http\Controllers\Api\V1\DocumentFontController;
 use App\Http\Controllers\Api\V1\DocumentRequestController;
 use App\Http\Controllers\Api\V1\FeedbackReportController;
 use App\Http\Controllers\Api\V1\InvoiceController;
@@ -298,6 +299,9 @@ Route::prefix('v1')->group(function (): void {
                 ->middleware('permission:reports.view');
         });
 
+        // The fonts the preview offers — the PM and the translator both open it.
+        Route::get('/document-fonts', [DocumentFontController::class, 'names']);
+
         // Letterheads & stamps (M9)
         Route::middleware('permission:letterheads.view|letterheads.manage')->group(function (): void {
             Route::get('/letterheads', [LetterheadController::class, 'index']);
@@ -305,6 +309,9 @@ Route::prefix('v1')->group(function (): void {
         });
 
         Route::middleware('permission:letterheads.manage')->group(function (): void {
+            Route::get('/fonts', [DocumentFontController::class, 'index']);
+            Route::post('/fonts', [DocumentFontController::class, 'store']);
+            Route::delete('/fonts/{font}', [DocumentFontController::class, 'destroy']);
             Route::post('/letterheads/{letterhead}/preview', [LetterheadController::class, 'preview']);
             Route::post('/letterheads', [LetterheadController::class, 'store']);
             Route::put('/letterheads/{letterhead}', [LetterheadController::class, 'update']);
