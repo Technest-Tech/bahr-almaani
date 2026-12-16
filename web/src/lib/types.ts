@@ -209,6 +209,9 @@ export interface FileCertificationData {
   letterhead_pages: PageSpec;
   /** In the order they are drawn; [] = no seal. */
   stamp_ids: number[];
+  /** Present only when the file's own look was changed — `lib/typography.ts`. */
+  font?: string | null;
+  font_size_delta?: number;
 }
 
 export type PlacementAnchor =

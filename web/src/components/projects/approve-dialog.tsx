@@ -27,6 +27,7 @@ import {
 } from "@/components/letterheads/file-certification";
 import type { StampSurface } from "@/components/letterheads/stamp-positioner";
 import { canonicalPages, surfacePageFor } from "@/lib/placement";
+import { typographyFields } from "@/lib/typography";
 
 interface Props {
   open: boolean;
@@ -117,6 +118,9 @@ export function ApproveDialog({ open, projectId, onClose, onApproved }: Props) {
       } else {
         query.set("without_letterhead", "1");
       }
+      Object.entries(typographyFields(state.typography)).forEach(([field, value]) => {
+        if (value !== null) query.set(field, String(value));
+      });
       const page = surfacePageFor(pages);
       if (page !== null) query.set("page", String(page));
 
@@ -213,6 +217,8 @@ export function ApproveDialog({ open, projectId, onClose, onApproved }: Props) {
                 file.key,
                 state.withLetterhead ? state.letterheadId : "none",
                 state.withLetterhead ? canonicalPages(state.letterheadPages) : "",
+                state.typography.font ?? "",
+                state.typography.sizeDelta,
               ].join("-")
             }
           />

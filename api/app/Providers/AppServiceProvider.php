@@ -47,7 +47,8 @@ class AppServiceProvider extends ServiceProvider
         // shared office connection must not throttle a colleague, and an inline
         // throttle here would share one bucket with every other authenticated
         // route (see HANDOFF §6c — that mistake locked people out of login).
-        RateLimiter::for('portal-previews', fn (Request $request) => Limit::perMinute(6)->by($request->user()?->id ?: $request->ip()));
+        // 20, not 6, since 2026-12-16: trying fonts and sizes renders once per try.
+        RateLimiter::for('portal-previews', fn (Request $request) => Limit::perMinute(20)->by($request->user()?->id ?: $request->ip()));
 
         // The client answering a document request — the only write the client area
         // has. Keyed by the signed-in client, not the IP: a company office behind

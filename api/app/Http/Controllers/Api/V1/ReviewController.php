@@ -12,6 +12,7 @@ use App\Models\ProjectFile;
 use App\Notifications\RevisionRequestedNotification;
 use App\Services\DocumentMergeService;
 use App\Services\ProjectTransitionService;
+use App\Support\DocxTypography;
 use App\Support\FileCertification;
 use App\Support\PlacementConfig;
 use Illuminate\Http\JsonResponse;
@@ -152,6 +153,9 @@ class ReviewController extends Controller
             'certification.*.letterhead_pages' => ['sometimes', 'nullable', PlacementConfig::pagesRule()],
             'certification.*.stamp_ids' => ['sometimes', 'array', 'max:'.Project::MAX_STAMPS],
             'certification.*.stamp_ids.*' => ['integer', $activeStamp],
+            // The look chosen in the preview; absent = the document's own.
+            'certification.*.font' => ['sometimes', 'nullable', Rule::in(DocxTypography::FONTS)],
+            'certification.*.font_size_delta' => ['sometimes', 'integer', 'between:'.DocxTypography::MIN_DELTA.','.DocxTypography::MAX_DELTA],
             'stamp_ids' => ['sometimes', 'nullable', 'array', 'max:'.Project::MAX_STAMPS],
             'stamp_ids.*' => ['integer', 'distinct', $activeStamp],
             // One seal, as an approval dialog loaded before several were possible
@@ -269,6 +273,8 @@ class ReviewController extends Controller
             'without_letterhead' => ['sometimes', 'boolean'],
             'letterhead_pages' => ['sometimes', 'nullable', PlacementConfig::pagesRule()],
             'page' => ['nullable', 'integer', 'min:1', 'max:'.PlacementConfig::MAX_PAGE],
+            'font' => ['sometimes', 'nullable', Rule::in(DocxTypography::FONTS)],
+            'font_size_delta' => ['sometimes', 'integer', 'between:'.DocxTypography::MIN_DELTA.','.DocxTypography::MAX_DELTA],
         ]);
 
         $letterhead = match (true) {
@@ -286,6 +292,7 @@ class ReviewController extends Controller
             $letterhead,
             $validated['page'] ?? null,
             $validated['letterhead_pages'] ?? null,
+            DocxTypography::sanitize($validated['font'] ?? null, $validated['font_size_delta'] ?? null),
         );
 
         return response()->json([
@@ -337,6 +344,7 @@ class ReviewController extends Controller
             null,
             $placements,
             $letterhead ? $certification['letterhead_pages'] : null,
+            FileCertification::typography($certification),
         );
 
         return response($pdf, 200, [
@@ -430,7 +438,7 @@ class ReviewController extends Controller
      *
      * @param  list<int>  $round
      * @param  array<int|string, array>  $input
-     * @return array<int, array{letterhead_id: int|null, letterhead_pages: string, stamp_ids: list<int>}>
+     * @return array<int, array{letterhead_id: int|null, letterhead_pages: string, stamp_ids: list<int>, font?: string|null, font_size_delta?: int}>
      */
     private function certifications(array $round, array $input): array
     {

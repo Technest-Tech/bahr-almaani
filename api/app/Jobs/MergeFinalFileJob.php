@@ -85,6 +85,7 @@ class MergeFinalFileJob implements ShouldQueue
                         // no entry keeps its template's position.
                         $deliverable->stamp_placements ?? [],
                         $certification['letterhead_pages'],
+                        $certification['typography'],
                     ),
                 ];
             });

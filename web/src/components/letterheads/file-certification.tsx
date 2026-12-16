@@ -1,7 +1,19 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { AlertTriangle, Check, ChevronLeft, ExternalLink, Eye, FileText } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  Check,
+  ChevronLeft,
+  ExternalLink,
+  Eye,
+  FileText,
+  Loader2,
+  Minus,
+  Plus,
+  RotateCcw,
+  Type,
+} from "lucide-react";
 import type {
   FileCertificationData,
   LetterheadTemplate,
@@ -14,10 +26,18 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TemplatePicker } from "@/components/letterheads/template-picker";
 import {
@@ -26,6 +46,19 @@ import {
 } from "@/components/letterheads/stamp-placement-dialog";
 import type { StampSurface } from "@/components/letterheads/stamp-positioner";
 import { canonicalPages, pageList } from "@/lib/placement";
+import {
+  canRestyle,
+  DOCUMENT_FONTS,
+  isOwnTypography,
+  MAX_SIZE_DELTA,
+  MIN_SIZE_DELTA,
+  OWN_TYPOGRAPHY,
+  sameTypography,
+  sizeLabel,
+  typographyFields,
+  typographyLabel,
+  type Typography,
+} from "@/lib/typography";
 import { cn } from "@/lib/utils";
 
 /**
@@ -52,6 +85,8 @@ export interface FileCertificationState {
   stampPages: Record<number, PageSpec>;
   /** Per seal: where it sits; null or missing = its template's own position. */
   positions: Record<number, StampPosition | null>;
+  /** The font and size chosen in the preview, for the whole file. */
+  typography: Typography;
 }
 
 export interface CertifiableFile {
@@ -134,6 +169,7 @@ export function defaultCertification(
     stampIds: stamp ? [stamp.id] : [],
     stampPages: stamp ? { [stamp.id]: stamp.placement.pages } : {},
     positions: {},
+    typography: OWN_TYPOGRAPHY,
   };
 }
 
@@ -176,6 +212,10 @@ export function certificationFromFile(
         ids.map((id) => [id, stored[id]?.pages ?? template(id)?.placement.pages ?? "last"]),
       ),
       positions: Object.fromEntries(ids.map((id) => [id, positionOnly(stored[id])])),
+      typography: {
+        font: file.certification?.font ?? null,
+        sizeDelta: file.certification?.font_size_delta ?? 0,
+      },
     } satisfies FileCertificationState;
   };
 
@@ -222,6 +262,9 @@ export function certificationPayload(state: FileCertificationState): FileCertifi
     letterhead_id: state.withLetterhead ? state.letterheadId : null,
     letterhead_pages: canonicalPages(state.letterheadPages) ?? "all",
     stamp_ids: state.withStamp ? state.stampIds : [],
+    // A file certified with nothing goes out as a plain PDF in its own look: its
+    // preview is off, so a font chosen before that would go out unseen.
+    ...(modeOf(state) === "none" ? {} : typographyFields(state.typography)),
   };
 }
 
@@ -254,6 +297,10 @@ export function placementsPayload(
  * file exactly as it will be certified — the office had stamped as a translator and,
  * seeing an unstamped file, concluded the stamping did nothing: the seal is only
  * burned in when the PM approves, so the window now shows what that will produce.
+ *
+ * Since 2026-12-16 the preview is also where the look is fixed: for a Word file it
+ * carries the font and the size, re-renders on each change, and «تم» keeps them on the
+ * file — the final is converted with the same two values, so it comes out as shown.
  */
 export function FileCertificationEditor({
   files,
@@ -296,9 +343,11 @@ export function FileCertificationEditor({
   const [positioning, setPositioning] = useState<LetterheadTemplate | null>(null);
   // The render is fixed when «معاينة» is clicked, so changing the choice afterwards
   // never swaps the PDF under the person reading it.
-  const [preview, setPreview] = useState<{ title: string; load: () => Promise<string> } | null>(
-    null,
-  );
+  const [preview, setPreview] = useState<{
+    key: string;
+    file: CertifiableFile;
+    state: FileCertificationState;
+  } | null>(null);
 
   const selectedIndex = Math.max(
     0,
@@ -424,16 +473,35 @@ export function FileCertificationEditor({
               }
               onClick={() =>
                 setPreview({
-                  title: `معاينة — ${file.name}`,
-                  load: () => renderPreview(file, state),
+                  key: file.key,
+                  file,
+                  state,
                 })
               }
             >
               <Eye className="size-4" />
-              معاينة
+              {canRestyle(file.name) ? "معاينة وضبط الخط" : "معاينة"}
             </Button>
           )}
         </div>
+
+        {mode !== "none" && typographyLabel(state.typography) && (
+          <p className="flex items-center gap-1.5 text-[13px]">
+            <Type className="size-4 shrink-0 text-muted-foreground" />
+            <span className="text-muted-foreground">الخط:</span>
+            <span className="min-w-0 flex-1 truncate font-medium">{typographyLabel(state.typography)}</span>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={disabled}
+              onClick={() => update({ typography: OWN_TYPOGRAPHY })}
+            >
+              <RotateCcw className="size-3.5" />
+              خط الملف الأصلي
+            </Button>
+          </p>
+        )}
 
         <section className="space-y-2">
           <h3 className="text-sm font-semibold">ماذا يحمل هذا الملف؟</h3>
@@ -542,11 +610,17 @@ export function FileCertificationEditor({
         )}
       </div>
 
-      {preview && (
+      {preview && renderPreview && (
         <PreviewDialog
-          title={preview.title}
+          title={`معاينة — ${preview.file.name}`}
           note={previewNote}
-          load={preview.load}
+          initial={preview.state.typography}
+          adjustable={canRestyle(preview.file.name)}
+          load={(typography) => renderPreview(preview.file, { ...preview.state, typography })}
+          onDone={(typography) => {
+            onChange(preview.key, { ...preview.state, typography });
+            setPreview(null);
+          }}
           onClose={() => setPreview(null)}
         />
       )}
@@ -580,42 +654,95 @@ export function FileCertificationEditor({
   );
 }
 
-/** The rendered file in a frame, with a way out to a full tab. */
+/** Wait for the choice to settle: each render is a full conversion on the server. */
+const RENDER_DELAY_MS = 600;
+
+/**
+ * The rendered file in a frame and, for a Word file, the font and size it is set in.
+ *
+ * Every change renders again through the same path the final takes. «تم» waits for the
+ * render of the current choice, so nobody confirms a look they have not been shown.
+ */
 function PreviewDialog({
   title,
   note,
+  initial,
+  adjustable,
   load,
+  onDone,
   onClose,
 }: {
   title: string;
   note?: string;
-  load: () => Promise<string>;
+  initial: Typography;
+  adjustable: boolean;
+  load: (typography: Typography) => Promise<string>;
+  onDone: (typography: Typography) => void;
   onClose: () => void;
 }) {
-  const [url, setUrl] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [choice, setChoice] = useState(initial);
+  const [attempt, setAttempt] = useState(0);
+  const [shown, setShown] = useState<{ choice: Typography; url: string } | null>(null);
+  const [failed, setFailed] = useState<{ choice: Typography; message: string } | null>(null);
+  // Going back to a look already rendered is instant; all are released on close.
+  const rendered = useRef(new Map<string, string>());
+  const loadRef = useRef(load);
 
-  // One render per opening (`load` is fixed for the dialog's life); the object URL is
-  // released when the dialog goes, or straight away if it went first.
   useEffect(() => {
-    let live = true;
-    let made: string | null = null;
+    const urls = rendered.current;
 
-    load()
-      .then((next) => {
-        made = next;
-        if (live) setUrl(next);
-        else URL.revokeObjectURL(next);
-      })
-      .catch((err: unknown) => {
-        if (live) setError(err instanceof Error ? err.message : "تعذر إنشاء المعاينة");
-      });
+    return () => {
+      urls.forEach((url) => URL.revokeObjectURL(url));
+      urls.clear();
+    };
+  }, []);
+
+  useEffect(() => {
+    const key = `${choice.font ?? ""}|${choice.sizeDelta}`;
+    const known = rendered.current.get(key);
+    let live = true;
+
+    const timer = setTimeout(
+      () => {
+        if (known) {
+          setShown({ choice, url: known });
+          return;
+        }
+
+        loadRef
+          .current(choice)
+          .then((url) => {
+            if (!live) {
+              URL.revokeObjectURL(url);
+              return;
+            }
+            rendered.current.set(key, url);
+            setShown({ choice, url });
+          })
+          .catch((err: unknown) => {
+            if (live)
+              setFailed({
+                choice,
+                message: err instanceof Error ? err.message : "تعذر إنشاء المعاينة",
+              });
+          });
+      },
+      known || sameTypography(choice, initial) ? 0 : RENDER_DELAY_MS,
+    );
 
     return () => {
       live = false;
-      if (made) URL.revokeObjectURL(made);
+      clearTimeout(timer);
     };
-  }, [load]);
+  }, [choice, attempt, initial]);
+
+  const ready = shown !== null && sameTypography(shown.choice, choice);
+  const error = !ready && failed && sameTypography(failed.choice, choice) ? failed.message : null;
+
+  function choose(next: Typography) {
+    setFailed(null);
+    setChoice(next);
+  }
 
   return (
     <Dialog open onOpenChange={(isOpen) => !isOpen && onClose()}>
@@ -627,14 +754,87 @@ function PreviewDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {error ? (
-          <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-[13px]">
-            {error}
+        {adjustable ? (
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border bg-muted/30 px-3 py-2">
+            <div className="flex items-center gap-2">
+              <span className="text-[13px] font-medium">الخط</span>
+              <Select
+                value={choice.font ?? "own"}
+                onValueChange={(value) => choose({ ...choice, font: value === "own" ? null : value })}
+              >
+                <SelectTrigger size="sm" className="min-w-44" aria-label="الخط">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="own">خط الملف الأصلي</SelectItem>
+                  {DOCUMENT_FONTS.map((font) => (
+                    <SelectItem key={font.value} value={font.value}>
+                      {font.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <span className="me-0.5 text-[13px] font-medium">الحجم</span>
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="outline"
+                aria-label="تصغير الخط"
+                disabled={choice.sizeDelta <= MIN_SIZE_DELTA}
+                onClick={() => choose({ ...choice, sizeDelta: choice.sizeDelta - 1 })}
+              >
+                <Minus className="size-4" />
+              </Button>
+              <span className="min-w-16 text-center text-[13px] tabular-nums" aria-live="polite">
+                {sizeLabel(choice.sizeDelta)}
+              </span>
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="outline"
+                aria-label="تكبير الخط"
+                disabled={choice.sizeDelta >= MAX_SIZE_DELTA}
+                onClick={() => choose({ ...choice, sizeDelta: choice.sizeDelta + 1 })}
+              >
+                <Plus className="size-4" />
+              </Button>
+            </div>
+
+            {!isOwnTypography(choice) && (
+              <Button type="button" size="sm" variant="ghost" onClick={() => choose(OWN_TYPOGRAPHY)}>
+                <RotateCcw className="size-3.5" />
+                كما في الملف
+              </Button>
+            )}
           </div>
-        ) : url ? (
+        ) : (
+          <p className="text-[12px] text-muted-foreground">
+            تغيير الخط والحجم متاح لملفات Word ‏(docx) فقط.
+          </p>
+        )}
+
+        {error ? (
+          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-[13px]">
+            <span className="min-w-0 flex-1">{error}</span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setFailed(null);
+                setAttempt((n) => n + 1);
+              }}
+            >
+              إعادة المحاولة
+            </Button>
+          </div>
+        ) : shown ? (
           <div className="space-y-2">
             <a
-              href={url}
+              href={shown.url}
               target="_blank"
               rel="noopener"
               className="inline-flex items-center gap-1 text-[13px] text-primary hover:underline"
@@ -642,13 +842,37 @@ function PreviewDialog({
               <ExternalLink className="size-3.5" />
               فتح في تبويب جديد
             </a>
-            <iframe src={url} title={title} className="h-[70vh] w-full rounded-lg border bg-muted/30" />
+            <div className="relative">
+              <iframe
+                src={shown.url}
+                title={title}
+                className="h-[62vh] w-full rounded-lg border bg-muted/30"
+              />
+              {!ready && (
+                <div className="absolute inset-0 flex items-center justify-center gap-2 rounded-lg bg-background/80 text-[13px] font-medium">
+                  <Loader2 className="size-4 animate-spin" />
+                  جارٍ تحديث المعاينة…
+                </div>
+              )}
+            </div>
           </div>
         ) : (
           <div className="space-y-2">
             <p className="text-[13px] text-muted-foreground">جارٍ تجهيز المعاينة…</p>
-            <Skeleton className="h-[70vh] w-full rounded-lg" />
+            <Skeleton className="h-[62vh] w-full rounded-lg" />
           </div>
+        )}
+
+        {adjustable && (
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>
+              إلغاء
+            </Button>
+            <Button type="button" disabled={!ready} onClick={() => onDone(choice)}>
+              <Check className="size-4" />
+              تم
+            </Button>
+          </DialogFooter>
         )}
       </DialogContent>
     </Dialog>

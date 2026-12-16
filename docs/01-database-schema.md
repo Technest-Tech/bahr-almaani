@@ -168,7 +168,7 @@ Primary key `(project_id, stamp_id)`; index on `stamp_id`.
 | count_source | varchar(10) | `auto` / `manual` — manual fallback for scanned docs (OCR is Phase 2) |
 | version | int | default 1; re-uploads increment |
 | stamp_placements | jsonb, null | Deliverables only: where each seal sits on this document, keyed by stamp id — `{"6": {"anchor": "top-left", "offset_x_mm": 54.5, "offset_y_mm": 138.5, "pages": "last"}}`. Only what was dragged is stored; the merge fills the rest from that seal's template. A seal with no entry sits at its template's position. |
-| certification | jsonb, null | Deliverables only (2026-11-14): what this document carries — `{"letterhead_id": 3, "letterhead_pages": "1-3,5", "stamp_ids": [6, 9]}`; `letterhead_id` null = no letterhead (a source), `stamp_ids` [] = no seal. Set by the translator at delivery, replaced at approval. Null = the project's letterhead and seals (files from before this column). See `App\Support\FileCertification`. |
+| certification | jsonb, null | Deliverables only (2026-11-14): what this document carries — `{"letterhead_id": 3, "letterhead_pages": "1-3,5", "stamp_ids": [6, 9]}`; `letterhead_id` null = no letterhead (a source), `stamp_ids` [] = no seal. Optional `font` + `font_size_delta` (2026-12-16): one font for the whole .docx and points added to every size, chosen in the preview; absent = the file's own look (`App\Support\DocxTypography`). Set by the translator at delivery, replaced at approval. Null = the project's letterhead and seals (files from before this column). See `App\Support\FileCertification`. |
 
 Index: `(project_id, category)`.
 

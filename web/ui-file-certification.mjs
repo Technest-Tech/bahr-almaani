@@ -85,7 +85,7 @@ try {
   await t.waitForTimeout(400);
 
   // «معاينة»: the target as it will be certified (watermarked for the translator).
-  await deliver.getByRole("button", { name: "معاينة", exact: true }).click();
+  await deliver.getByRole("button", { name: /^معاينة/ }).click();
   await t.getByRole("dialog").last().locator("iframe").waitFor({ timeout: 60000 });
   await t.waitForTimeout(2500);
   await t.screenshot({ path: `${OUT}/4b-deliver-preview.png` });
@@ -116,7 +116,7 @@ try {
   await p.waitForTimeout(600);
   await p.screenshot({ path: `${OUT}/8-approve-target.png` });
 
-  await approve.getByRole("button", { name: "معاينة", exact: true }).click();
+  await approve.getByRole("button", { name: /^معاينة/ }).click();
   await p.getByRole("dialog").last().locator("iframe").waitFor({ timeout: 60000 });
   await p.waitForTimeout(2500);
   await p.screenshot({ path: `${OUT}/8b-approve-preview.png` });

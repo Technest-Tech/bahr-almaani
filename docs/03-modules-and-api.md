@@ -264,6 +264,10 @@ choice is made per file, in one window both roles use
 letterhead / seal / both / none and the pages, place each seal, move to the next file.
 The translator's choice is stored at delivery and the PM's dialog opens on it.
 
+- `font` / `font_size_delta` (optional, .docx only, 2026-12-16): chosen in the preview,
+  stored in `certification`, also accepted by both `preview` and `stamp-surface`
+  endpoints; a non-.docx file gets 422. New fonts go in `DocxTypography::FONTS`,
+  `web/src/lib/typography.ts` **and** `docker/fonts/`
 - `project_files.certification` = `{letterhead_id, letterhead_pages, stamp_ids}`
   (`App\Support\FileCertification`). Each seal's pages stay in `stamp_placements`.
   Null = the project's letterhead and seals — every file delivered before this.

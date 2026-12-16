@@ -30,8 +30,16 @@ import {
 } from "@/components/letterheads/file-certification";
 import type { StampSurface } from "@/components/letterheads/stamp-positioner";
 import { canonicalPages, surfacePageFor } from "@/lib/placement";
+import { typographyFields } from "@/lib/typography";
 
 const portalAssetPath = (id: number) => `/portal/templates/${id}/asset`;
+
+/** The font and size chosen in the preview — they move the text, so every render needs them. */
+function appendTypography(form: FormData, state: FileCertificationState) {
+  Object.entries(typographyFields(state.typography)).forEach(([field, value]) => {
+    if (value !== null) form.append(field, String(value));
+  });
+}
 
 /** File index → stamp id → its pages, and its position when one was dragged. */
 export type DeliveryPlacements = Record<number, Record<number, Partial<StampPosition>>>;
@@ -111,6 +119,7 @@ export function DeliverDialog({
         form.append("letterhead_id", String(state.letterheadId));
         form.append("letterhead_pages", canonicalPages(state.letterheadPages) ?? "all");
       }
+      appendTypography(form, state);
       const page = surfacePageFor(pages);
       if (page !== null) form.append("page", String(page));
 
@@ -134,6 +143,7 @@ export function DeliverDialog({
       form.append("letterhead_pages", String(certification.letterhead_pages));
     }
     certification.stamp_ids.forEach((id) => form.append("stamp_ids[]", String(id)));
+    appendTypography(form, state);
     const positions = placementsPayload(state);
     if (Object.keys(positions).length > 0) {
       form.append("stamp_placements[0]", JSON.stringify(positions));
@@ -204,6 +214,8 @@ export function DeliverDialog({
                 files[Number(file.key)]?.size ?? 0,
                 state.withLetterhead ? state.letterheadId : "none",
                 state.withLetterhead ? canonicalPages(state.letterheadPages) : "",
+                state.typography.font ?? "",
+                state.typography.sizeDelta,
               ].join("-")
             }
           />

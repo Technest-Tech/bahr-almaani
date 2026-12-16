@@ -21,6 +21,10 @@ use RuntimeException;
  *   letterhead_id     the letterhead template, or null for none
  *   letterhead_pages  "all" | "first" | "last" | a page list like "1-3,5"
  *   stamp_ids         the seals, in the order they are drawn; [] for none
+ *   font              one font for the whole document (2026-12-16, App\Support\DocxTypography)
+ *   font_size_delta   points added to every size in it
+ *
+ * The last two are present only when the document's own look was changed.
  *
  * Each seal's pages and position stay in `stamp_placements`, keyed by seal, as before.
  * A file without a certification (everything delivered before 2026-11-14, or approved
@@ -34,7 +38,7 @@ final class FileCertification
      * Ids are NOT checked against the templates here; the caller does that, because
      * the PM's approval rejects a bad id while a translator's delivery drops it.
      *
-     * @return array{letterhead_id: int|null, letterhead_pages: string, stamp_ids: list<int>}|null
+     * @return array{letterhead_id: int|null, letterhead_pages: string, stamp_ids: list<int>, font?: string|null, font_size_delta?: int}|null
      */
     public static function sanitize(mixed $input): ?array
     {
@@ -60,6 +64,7 @@ final class FileCertification
                 0,
                 Project::MAX_STAMPS,
             ),
+            ...DocxTypography::sanitize($input['font'] ?? null, $input['font_size_delta'] ?? null) ?? [],
         ];
     }
 
@@ -70,8 +75,8 @@ final class FileCertification
      * since retired, and a delivery must never fail over the optional choices riding
      * along with it. The PM sees what survived, and decides.
      *
-     * @param  array{letterhead_id: int|null, letterhead_pages: string, stamp_ids: list<int>}  $certification
-     * @return array{letterhead_id: int|null, letterhead_pages: string, stamp_ids: list<int>}
+     * @param  array{letterhead_id: int|null, letterhead_pages: string, stamp_ids: list<int>, font?: string|null, font_size_delta?: int}  $certification
+     * @return array{letterhead_id: int|null, letterhead_pages: string, stamp_ids: list<int>, font?: string|null, font_size_delta?: int}
      */
     public static function onlyActive(array $certification): array
     {
@@ -81,10 +86,10 @@ final class FileCertification
         $letterheadId = $certification['letterhead_id'];
 
         return [
+            ...$certification,
             'letterhead_id' => $letterheadId !== null && ($active[$letterheadId] ?? null) === LetterheadTemplate::KIND_LETTERHEAD
                 ? $letterheadId
                 : null,
-            'letterhead_pages' => $certification['letterhead_pages'],
             'stamp_ids' => array_values(array_filter(
                 $certification['stamp_ids'],
                 fn (int $id): bool => ($active[$id] ?? null) === LetterheadTemplate::KIND_STAMP,
@@ -101,7 +106,7 @@ final class FileCertification
      * loudly instead — the project stays approved with the reason on the record, and
      * the PM re-approves with a template that does.
      *
-     * @return array{letterhead: LetterheadTemplate|null, letterhead_pages: string|null, stamps: list<LetterheadTemplate>}
+     * @return array{letterhead: LetterheadTemplate|null, letterhead_pages: string|null, stamps: list<LetterheadTemplate>, typography: array{font: string|null, font_size_delta: int}|null}
      */
     public static function resolve(ProjectFile $file, Project $project): array
     {
@@ -112,6 +117,7 @@ final class FileCertification
                 'letterhead' => $project->letterhead,
                 'letterhead_pages' => null,
                 'stamps' => $project->stamps->all(),
+                'typography' => null,
             ];
         }
 
@@ -139,6 +145,17 @@ final class FileCertification
                     ?? throw new RuntimeException("A seal chosen for {$file->original_name} no longer exists."),
                 $certification['stamp_ids'],
             ),
+            'typography' => self::typography($certification),
         ];
+    }
+
+    /**
+     * The font and size step of a sanitized certification; null = the document's own.
+     *
+     * @return array{font: string|null, font_size_delta: int}|null
+     */
+    public static function typography(array $certification): ?array
+    {
+        return DocxTypography::sanitize($certification['font'] ?? null, $certification['font_size_delta'] ?? null);
     }
 }

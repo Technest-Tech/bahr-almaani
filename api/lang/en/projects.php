@@ -60,6 +60,8 @@ return [
     // Per-file certification (2026-11-14) — see App\Support\FileCertification.
     'invalid_pages' => 'Invalid pages — use all, first, last, or page numbers such as 1-3, 5.',
     'certification_incomplete' => 'Choose what every delivered file carries (letterhead, seal, or both) before approving.',
+    'typography_unsupported' => 'The font and size can only be changed in Word files (docx); “:file” is not one.',
+    'typography_failed' => 'The font or size of “:file” could not be changed. Save it again from Word and retry, or keep its own font.',
 
     // Notes to the translator holding the file (2026-11-25).
     'note' => 'note',

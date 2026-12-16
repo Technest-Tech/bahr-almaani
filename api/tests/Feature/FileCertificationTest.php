@@ -14,11 +14,13 @@ use Database\Seeders\LanguageSeeder;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Mockery\MockInterface;
 use Tests\Concerns\FakesDocumentConversion;
 use Tests\TestCase;
+use ZipArchive;
 
 /**
  * Per-file certification (2026-11-14): each delivered document carries its own
@@ -389,6 +391,123 @@ class FileCertificationTest extends TestCase
         $this->actingAs($this->translator, 'sanctum')
             ->post("/api/v1/projects/{$project->id}/files/{$source->id}/preview", $body)
             ->assertForbidden();
+    }
+
+    /**
+     * 2026-12-16: the font and size chosen in the preview are the ones the final comes
+     * out in. Both are read off what was actually handed to the converter.
+     */
+    public function test_the_final_is_set_in_the_font_and_size_chosen_in_the_preview(): void
+    {
+        Notification::fake();
+        [$project, $source, $target] = $this->approvableRound();
+        $this->makeDocx($target);
+
+        foreach ([$this->letterhead, $this->sourceSeal, $this->targetSeal] as $template) {
+            Storage::disk('local')->put($template->disk_path, $this->png());
+        }
+
+        $choice = [
+            'letterhead_id' => $this->letterhead->id,
+            'letterhead_pages' => 'all',
+            'stamp_ids' => [$this->targetSeal->id],
+            'font' => 'Sakkal Majalla',
+            'font_size_delta' => 2,
+        ];
+
+        $this->actingAs($this->pm, 'sanctum')
+            ->post("/api/v1/projects/{$project->id}/files/{$target->id}/preview", [
+                'certification' => json_encode($choice),
+            ])
+            ->assertOk();
+        $this->actingAs($this->pm, 'sanctum')
+            ->getJson("/api/v1/projects/{$project->id}/files/{$target->id}/stamp-surface?".http_build_query([
+                'letterhead_id' => $this->letterhead->id,
+                'font' => 'Sakkal Majalla',
+                'font_size_delta' => 2,
+            ]))
+            ->assertOk();
+        $this->actingAs($this->pm, 'sanctum')
+            ->postJson("/api/v1/projects/{$project->id}/review/approve", [
+                'certification' => [
+                    $source->id => ['letterhead_id' => null, 'stamp_ids' => [$this->sourceSeal->id]],
+                    $target->id => $choice,
+                ],
+            ])
+            ->assertOk();
+
+        $this->assertSame(Project::STATUS_COMPLETED, $project->fresh()->status);
+        $this->assertSame($choice, $target->fresh()->certification);
+
+        $sent = Http::recorded()->map(fn (array $pair): string => $this->documentXml($pair[0]->body()))->all();
+        $this->assertCount(3, $sent, 'Preview, seal surface and final.');
+        $this->assertStringContainsString('w:cs="Sakkal Majalla"', $sent[0]);
+        $this->assertStringContainsString('<w:sz w:val="28"/>', $sent[0]);
+        $this->assertSame([$sent[0], $sent[0], $sent[0]], $sent);
+    }
+
+    public function test_the_translators_font_and_size_reach_the_pm(): void
+    {
+        $project = $this->claimedProject();
+
+        $this->actingAs($this->translator, 'sanctum')
+            ->post('/api/v1/portal/deliver', [
+                'files' => [UploadedFile::fake()->create('target.docx', 12), UploadedFile::fake()->create('b.docx', 12)],
+                'certification' => [
+                    0 => json_encode(['stamp_ids' => [], 'font' => 'Arial', 'font_size_delta' => -1]),
+                    1 => json_encode(['stamp_ids' => [], 'font' => 'Papyrus', 'font_size_delta' => 0]),
+                ],
+            ])
+            ->assertOk();
+
+        [$first, $second] = $project->files()
+            ->where('category', ProjectFile::CATEGORY_DELIVERABLE)->orderBy('id')->get();
+
+        $this->assertSame('Arial', $first->certification['font']);
+        $this->assertSame(-1, $first->certification['font_size_delta']);
+        $this->assertArrayNotHasKey('font', $second->certification, 'A font the converter lacks is never kept.');
+    }
+
+    public function test_a_pdf_refuses_a_font_change_instead_of_ignoring_it(): void
+    {
+        [$project, , $target] = $this->approvableRound();
+
+        $this->actingAs($this->pm, 'sanctum')
+            ->post("/api/v1/projects/{$project->id}/files/{$target->id}/preview", [
+                'certification' => json_encode(['stamp_ids' => [], 'font' => 'Arial']),
+            ], ['Accept' => 'application/json'])
+            ->assertStatus(422)
+            ->assertJsonPath('message', __('projects.typography_unsupported', ['file' => 'target.pdf']));
+    }
+
+    /** Turn a delivered fixture into a Word file with a body set in 12pt Calibri. */
+    private function makeDocx(ProjectFile $file): void
+    {
+        $path = tempnam(sys_get_temp_dir(), 'docx-');
+        $zip = new ZipArchive;
+        $zip->open($path, ZipArchive::OVERWRITE);
+        $zip->addFromString('word/styles.xml', '<w:styles xmlns:w="w"></w:styles>');
+        $zip->addFromString('word/document.xml', '<w:document><w:rFonts w:cs="Calibri"/><w:sz w:val="24"/></w:document>');
+        $zip->close();
+
+        Storage::disk('local')->put($file->disk_path, file_get_contents($path));
+        $file->forceFill(['original_name' => 'target.docx'])->save();
+        unlink($path);
+    }
+
+    /** The document.xml inside the .docx of a multipart conversion request. */
+    private function documentXml(string $body): string
+    {
+        $path = tempnam(sys_get_temp_dir(), 'docx-');
+        $end = strpos($body, "\r\n--", strpos($body, 'PK'));
+        file_put_contents($path, substr($body, strpos($body, "PK\x03\x04"), $end - strpos($body, "PK\x03\x04")));
+        $zip = new ZipArchive;
+        $this->assertTrue($zip->open($path));
+        $xml = $zip->getFromName('word/document.xml');
+        $zip->close();
+        unlink($path);
+
+        return $xml;
     }
 
     public function test_page_lists_are_read_the_way_people_type_them(): void

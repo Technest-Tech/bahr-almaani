@@ -6,6 +6,7 @@ use App\Models\LetterheadTemplate;
 use App\Support\AssetOptimizer;
 use App\Support\DocxPageMargins;
 use App\Support\DocxRtlDates;
+use App\Support\DocxTypography;
 use App\Support\Ghostscript;
 use App\Support\PlacementConfig;
 use App\Support\PngAlpha;
@@ -61,11 +62,19 @@ class DocumentMergeService
      * safely rewrite and falls back to `PlacementConfig::resolveContentRect()`.
      *
      * @param  array{top: float, bottom: float}|null  $band  from PlacementConfig::band()
+     * @param  array{font: string|null, font_size_delta: int}|null  $typography
      * @return array{path: string, reserved: bool} `reserved` tells merge() the page is
      *                                             already clear of the artwork
      */
-    private function convert(string $diskPath, string $originalName, ?array $band): array
+    private function convert(string $diskPath, string $originalName, ?array $band, ?array $typography = null): array
     {
+        // Refused, not ignored: the final must look the way it was approved.
+        abort_if(
+            $typography !== null && ! DocxTypography::supports($originalName),
+            422,
+            __('projects.typography_unsupported', ['file' => $originalName]),
+        );
+
         $extension = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
         $contents = Storage::disk('local')->get($diskPath);
 
@@ -88,6 +97,12 @@ class DocumentMergeService
         // Word lays a date out right to left inside an Arabic run; LibreOffice does not.
         if ($extension === 'docx') {
             $contents = DocxRtlDates::apply($contents) ?? $contents;
+        }
+
+        if ($typography !== null) {
+            $contents = DocxTypography::apply($contents, $typography);
+
+            abort_if($contents === null, 422, __('projects.typography_failed', ['file' => $originalName]));
         }
 
         $reserved = false;
@@ -326,6 +341,9 @@ class DocumentMergeService
      * because the conversion is the only chance to reserve it in the document's own
      * layout — once LibreOffice has produced a page, the merge can do nothing but
      * scale it.
+     *
+     * @param  array{font: string|null, font_size_delta: int}|null  $typography  the font
+     *                                                                           and size chosen in the preview; null = the document's own
      */
     public function mergeStoredFile(
         string $diskPath,
@@ -335,6 +353,7 @@ class DocumentMergeService
         ?string $watermark = null,
         array $stampPlacements = [],
         ?string $letterheadPages = null,
+        ?array $typography = null,
     ): string {
         $placement = $this->letterheadPlacement($letterhead, $letterheadPages);
 
@@ -345,7 +364,7 @@ class DocumentMergeService
             ? PlacementConfig::band($placement)
             : null;
 
-        $converted = $this->convert($diskPath, $originalName, $band);
+        $converted = $this->convert($diskPath, $originalName, $band, $typography);
 
         try {
             return $this->merge(
@@ -376,6 +395,8 @@ class DocumentMergeService
      * back is the blank space the translator is choosing between.
      *
      * @param  int|null  $page  1-based; null means the last page, where a stamp goes
+     * @param  array{font: string|null, font_size_delta: int}|null  $typography  moves the
+     *                                                                           text, so the surface needs it as much as the final does
      * @return array{image: string, width_mm: float, height_mm: float, page: int, pages: int}
      *
      * @throws RuntimeException when ghostscript cannot render the page
@@ -386,6 +407,7 @@ class DocumentMergeService
         ?LetterheadTemplate $letterhead,
         ?int $page = null,
         ?string $letterheadPages = null,
+        ?array $typography = null,
     ): array {
         $placement = $this->letterheadPlacement($letterhead, $letterheadPages);
 
@@ -393,7 +415,7 @@ class DocumentMergeService
             ? PlacementConfig::band($placement)
             : null;
 
-        $converted = $this->convert($diskPath, $originalName, $band);
+        $converted = $this->convert($diskPath, $originalName, $band, $typography);
 
         try {
             $merged = $this->writeTemp(

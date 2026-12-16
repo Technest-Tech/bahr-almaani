@@ -20,6 +20,7 @@ use App\Models\ProjectNote;
 use App\Notifications\ProjectDeliveredNotification;
 use App\Services\DocumentMergeService;
 use App\Services\PortalService;
+use App\Support\DocxTypography;
 use App\Support\FileCertification;
 use App\Support\PlacementConfig;
 use Illuminate\Http\JsonResponse;
@@ -29,6 +30,7 @@ use Illuminate\Http\Response;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class PortalController extends Controller
@@ -297,6 +299,8 @@ class PortalController extends Controller
             // One seal, as a preview screen loaded before several were possible sends it.
             'stamp_id' => ['nullable', 'integer', 'exists:letterhead_templates,id'],
             'letterhead_pages' => ['sometimes', 'nullable', PlacementConfig::pagesRule()],
+            'font' => ['sometimes', 'nullable', Rule::in(DocxTypography::FONTS)],
+            'font_size_delta' => ['sometimes', 'integer', 'between:'.DocxTypography::MIN_DELTA.','.DocxTypography::MAX_DELTA],
         ]);
 
         $stamps = collect($validated['stamp_ids'] ?? array_filter([$validated['stamp_id'] ?? null]))
@@ -330,6 +334,7 @@ class PortalController extends Controller
                 __('portal.draft_watermark'),
                 $placements,
                 $validated['letterhead_pages'] ?? null,
+                DocxTypography::sanitize($validated['font'] ?? null, $validated['font_size_delta'] ?? null),
             );
         } finally {
             Storage::disk('local')->delete($path);
@@ -367,6 +372,8 @@ class PortalController extends Controller
             'letterhead_id' => ['nullable', 'integer', 'exists:letterhead_templates,id'],
             // The pages this file's letterhead is on — they change the page's geometry.
             'letterhead_pages' => ['sometimes', 'nullable', PlacementConfig::pagesRule()],
+            'font' => ['sometimes', 'nullable', Rule::in(DocxTypography::FONTS)],
+            'font_size_delta' => ['sometimes', 'integer', 'between:'.DocxTypography::MIN_DELTA.','.DocxTypography::MAX_DELTA],
             'page' => ['nullable', 'integer', 'min:1', 'max:'.PlacementConfig::MAX_PAGE],
         ]);
 
@@ -383,6 +390,7 @@ class PortalController extends Controller
                 $letterhead,
                 $validated['page'] ?? null,
                 $validated['letterhead_pages'] ?? null,
+                DocxTypography::sanitize($validated['font'] ?? null, $validated['font_size_delta'] ?? null),
             );
         } finally {
             Storage::disk('local')->delete($path);
@@ -457,7 +465,7 @@ class PortalController extends Controller
      * is left out: it is the translator's proposal, and the PM confirms or changes it
      * at approval. A delivery must never fail over it.
      *
-     * @return array<int, array{letterhead_id: int|null, letterhead_pages: string, stamp_ids: list<int>}>
+     * @return array<int, array{letterhead_id: int|null, letterhead_pages: string, stamp_ids: list<int>, font?: string|null, font_size_delta?: int}>
      */
     private function certifications(Request $request, int $fileCount): array
     {
