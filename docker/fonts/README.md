@@ -46,7 +46,8 @@ are here, `docker/fontconfig/59-office-fallback.conf` decides what draws the Ara
 fontconfig's default DejaVu Sans (2026-12-12: four real deliveries with a Word-exported
 twin came out at Word's exact page count, where DejaVu added a page to two of them). The
 same file stands in for fonts that are not installed at all — Tahoma, Segoe UI and
-Microsoft Sans Serif with Arial, Aptos with Calibri.
+Microsoft Sans Serif with Arial, Aptos with Calibri. With only the plain Calibri uploaded,
+bold and italic Arabic stay in Arial until their own files are.
 
 To find what a specific `.docx` needs:
 

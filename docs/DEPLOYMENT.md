@@ -251,9 +251,12 @@ mounted into Gotenberg's `/etc/fonts/conf.d/`, now puts **Arial** behind Calibri
 the other Latin-only fonts, and stands in for missing ones (Tahoma, Segoe UI → Arial;
 Aptos → Calibri). Four real deliveries with a Word-exported twin then matched Word's page
 count exactly. The proper cure is still the office's own `calibri*.ttf` from a Windows
-PC in `docker/fonts/` — see that README for the check. A change to the conf needs
-`docker compose -f docker-compose.prod.yml up -d gotenberg`; the deploy does that when
-the compose file changed.
+PC in `docker/fonts/` — see that README for the check. Bold or italic
+Arabic stays in Arial until the Calibri file of that style is uploaded too: with only the
+plain one, it would lose its bold (2026-12-16). A change to the conf needs
+`docker compose -f docker-compose.prod.yml up -d --force-recreate gotenberg` **after** the
+deploy: the container keeps the old copy of the file, and the deploy recreates it only
+when the compose file changed.
 
 ## 8. PDFs the merge cannot open
 

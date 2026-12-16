@@ -209,6 +209,8 @@ export interface DocumentFont {
   original_name: string;
   /** Ready once a conversion was seen to draw with it. */
   status: "pending" | "ready" | "failed";
+  /** Updates a font the preview already listed: no new name appears. */
+  replaces_installed: boolean;
   uploaded_by: string | null;
   created_at: string;
 }

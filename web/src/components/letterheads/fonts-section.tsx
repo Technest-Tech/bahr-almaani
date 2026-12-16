@@ -18,8 +18,10 @@ const styleOf = (font: DocumentFont) =>
  * The office's own fonts (asked 2026-12-16). A document is drawn with the file uploaded
  * here whenever it names that font, so the Windows Calibri ends the borrowed Arabic.
  *
- * Says two things nobody could tell otherwise: whether the file carries Arabic at all,
- * and whether the bold one is missing — bold text would keep its old look.
+ * Says what nobody could tell otherwise: whether the file carries Arabic at all, whether
+ * the bold one is missing (bold Arabic is then drawn in Arial, see 59-office-fallback.conf),
+ * and that a name already in the preview's list was updated rather than added — the office
+ * uploaded Calibri, saw no new name and took it for a failed upload (2026-12-16).
  */
 export function FontsSection() {
   const { confirm } = useConfirm();
@@ -46,9 +48,15 @@ export function FontsSection() {
 
       return apiForm<{ data: DocumentFont[]; rejected: string[] }>("/fonts", form);
     },
-    onSuccess: ({ rejected }) => {
+    onSuccess: ({ data: uploaded, rejected }) => {
       invalidate();
-      toast.success("تم رفع الخطوط — جارٍ تجهيزها للاستخدام");
+      const updated = [...new Set(uploaded.filter((f) => f.replaces_installed).map((f) => f.family))];
+      toast.success(
+        "تم رفع الخطوط — جارٍ تجهيزها للاستخدام",
+        updated.length > 0
+          ? { description: `تم تحديث ${updated.join("، ")} الموجود في القائمة، فلن يظهر اسم جديد.` }
+          : undefined,
+      );
       if (rejected.length > 0) toast.error(`ملفات ليست خطوطاً صالحة: ${rejected.join("، ")}`);
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "تعذر رفع الخطوط"),
@@ -129,7 +137,9 @@ export function FontsSection() {
           {[...families].map(([family, fonts]) => {
             const arabic = fonts.some((font) => font.has_arabic);
             const regular = fonts.some((font) => !font.bold && !font.italic);
-            const bold = fonts.some((font) => font.bold && !font.italic);
+            // A bold file without Arabic leaves bold Arabic where a missing one does.
+            const bold = fonts.some((font) => font.bold && !font.italic && (font.has_arabic || !arabic));
+            const updates = fonts.some((font) => font.replaces_installed);
 
             return (
               <li key={family} className="space-y-2 px-4 py-3">
@@ -146,6 +156,12 @@ export function FontsSection() {
                     </ToneBadge>
                   )}
                 </div>
+                {updates && (
+                  <p className="text-[12px] text-muted-foreground">
+                    حدّث هذا الملف خط <bdi>{family}</bdi> الموجود في قائمة المعاينة، فلن يظهر اسم جديد.
+                    {arabic && regular && !bold && " العربي العريض يُرسم بخط Arial حتى ترفع الملف العريض."}
+                  </p>
+                )}
                 <ul className="flex flex-wrap gap-2">
                   {fonts.map((font) => (
                     <li

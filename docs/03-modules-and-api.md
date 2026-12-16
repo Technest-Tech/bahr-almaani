@@ -271,7 +271,8 @@ The translator's choice is stored at delivery and the PM's dialog opens on it.
   (`letterheads.manage`) and `GET /document-fonts` (names the preview offers, any staff
   user). Files live on the `fonts` disk = the `office-fonts` volume Gotenberg mounts.
   `ActivateDocumentFontsJob` converts a probe page until it is drawn in the font, then
-  marks it `ready`; no converter restart is needed
+  marks it `ready`; no converter restart is needed. `replaces_installed` = the name was
+  already in the list (Calibri), so the upload adds no new one
 - `project_files.certification` = `{letterhead_id, letterhead_pages, stamp_ids}`
   (`App\Support\FileCertification`). Each seal's pages stay in `stamp_placements`.
   Null = the project's letterhead and seals — every file delivered before this.

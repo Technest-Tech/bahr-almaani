@@ -110,6 +110,17 @@ class DocumentFontTest extends TestCase
         $this->assertCount(2, Storage::disk('fonts')->files());
     }
 
+    /** «مفيش حاجة اتغيرت»: Calibri was in the list before the upload, so no name was added. */
+    public function test_it_says_when_an_upload_updates_a_font_already_in_the_list(): void
+    {
+        Queue::fake();
+
+        $this->upload(['c.ttf' => $this->font('Calibri', 'Calibri'), 'o.ttf' => $this->font('Office Sans', 'OfficeSans')])
+            ->assertCreated()
+            ->assertJsonPath('data.0.replaces_installed', true)
+            ->assertJsonPath('data.1.replaces_installed', false);
+    }
+
     /** A font confirmed in the preview and deleted since stops the merge, by name. */
     public function test_a_removed_font_is_refused_rather_than_swapped(): void
     {
